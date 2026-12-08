@@ -33,3 +33,8 @@ bot/.wrangler
 # bundled worker, rebuilt on demand
 api/dist
 dist-preview
+
+# WhatsApp bot: installed separately, test bundle rebuilt on demand
+whatsapp-bot/node_modules
+whatsapp-bot/dist
+whatsapp-bot/.wrangler

@@ -1,0 +1,28 @@
+name = "sauna-whatsapp-bot"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+
+# Where every chat is kept. Create it once and paste the id it prints:
+#   npx wrangler kv namespace create CHATS
+[[kv_namespaces]]
+binding = "CHATS"
+id = "PASTE_THE_ID_HERE"
+
+[vars]
+GRAPH_VERSION = "v23.0"
+# The approved WhatsApp template whose body is OPENING in src/brief.ts.
+TEMPLATE_NAME = "price_request"
+TEMPLATE_LANG = "en"
+MODEL = "claude-opus-5-5"
+# The bot stops answering a chat after this many of its own messages.
+MAX_REPLIES = "12"
+# How long to wait for a company to finish typing several messages in a row.
+WAIT_SECONDS = "8"
+
+# Secrets — never values here:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put WA_TOKEN          (permanent token from Meta)
+#   npx wrangler secret put WA_PHONE_ID       (phone number id from Meta)
+#   npx wrangler secret put WA_APP_SECRET     (app secret from Meta)
+#   npx wrangler secret put WA_VERIFY_TOKEN   (any word you make up; the same one goes into Meta)
+#   npx wrangler secret put ADMIN_TOKEN       (any long password you make up; it opens /report)
