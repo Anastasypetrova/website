@@ -83,8 +83,8 @@ const allServices: ServiceDef[] = [
       en: 'Personal consultation — Anastasia Petrova',
     },
     description: {
-      ru: 'Час один на один онлайн: разбираем ваш запрос через работу с вниманием и состоянием. Практики, книги и ссылки после сессии. 300 € / 30000 ₽.',
-      en: 'One hour one to one online: we work through your request via attention and state. Practices, books and links after the session. €300 / 30000 RUB.',
+      ru: 'Час один на один онлайн: разбираем ваш запрос через работу с вниманием и состоянием. Практики, книги и ссылки после сессии. 500 € / 50000 ₽.',
+      en: 'One hour one to one online: we work through your request via attention and state. Practices, books and links after the session. €500 / 50000 RUB.',
     },
   },
   {

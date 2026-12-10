@@ -103,7 +103,7 @@ const serviceData: Record<ServiceSlug, ServiceData> = {
       ru: 'Час один на один онлайн: разбираем конкретный запрос через работу с вниманием и состоянием.',
       en: 'One hour one to one online: we work through a specific request via attention and state.',
     },
-    price: 300,
+    price: 500,
     currency: 'EUR',
   },
   mentorship: {

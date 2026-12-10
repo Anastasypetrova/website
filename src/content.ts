@@ -203,7 +203,7 @@ export const pricing = {
       `. A year works out at roughly ${clubPerMonth(clubPlans[3], 'en')} a month instead of €${monthlyPrice}. ` +
       'Payment and renewal run through Tribute, and renewal can be cancelled there at any time.',
   },
-  consultation: { ru: '300€ / 30000 руб.', en: '300€ / 30000 RUB' },
+  consultation: { ru: '500€ / 50000 руб.', en: '500€ / 50000 RUB' },
   mentorship: [
     { sessions: { ru: '5 сессий, раз в 10-14 дней, период 2-3 месяца', en: '5 sessions, once every 10 to 14 days, 2 to 3 months' }, price: '2500 €' },
     { sessions: { ru: '10 сессий, раз в 10-14 дней, период 4-6 месяцев', en: '10 sessions, once every 10 to 14 days, 4 to 6 months' }, price: '5000 €' },
