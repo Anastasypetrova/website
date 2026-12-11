@@ -79,6 +79,11 @@
 Понадобятся четыре вещи. Займёт около получаса, больше всего времени уйдёт на
 Threads.
 
+Всё это может сделать за тебя Claude в Chrome: открой [`CHROME.md`](./CHROME.md),
+скопируй текст целиком и отправь ему. Перед этим войди в Cloudflare, Telegram
+Web, OpenAI, кабинет разработчика Meta и Threads. Ниже те же шаги — если
+захочешь пройти их сама.
+
 ### 1. Бот в Telegram
 
 1. Открой [@BotFather](https://t.me/BotFather), напиши `/newbot`.
@@ -126,9 +131,9 @@ Meta. Доступ живёт 60 дней, бот продлевает его с
 
 1. **Storage & Databases → D1 → Create database**, имя `samadhi-threads`.
 2. **Workers & Pages → Create → Worker**, имя `samadhi-threads` → **Deploy**.
-3. **Edit code** → удали всё, что там есть → вставь целиком файл
-   `threads-bot/dist/worker.js` (его собирает `npm run bundle`, или попроси
-   Claude прислать готовый) → **Deploy**.
+3. **Edit code** → удали всё, что там есть → вставь целиком
+   [файл бота](https://raw.githubusercontent.com/anastasypetrova/website/claude/awesome-wright-cwxry2/threads-bot/worker.js)
+   (открой ссылку, выдели всё, скопируй) → **Deploy**.
 4. **Settings → Bindings → Add → D1 database**: имя переменной `DB`, база
    `samadhi-threads`.
 5. **Settings → Variables and Secrets** → добавь как **Secret**:
@@ -171,6 +176,8 @@ Meta. Доступ живёт 60 дней, бот продлевает его с
 ## Что где лежит
 
 ```
+worker.js        всё ниже, собранное в один файл для вставки в Cloudflare
+CHROME.md        инструкция для Claude в Chrome: запуск за тебя
 src/index.ts     адреса воркера: /, /setup, /telegram, /bank
 src/flow.ts      что происходит каждые 15 минут, по шагам
 src/channel.ts   чтение канала t.me/s/into_samadhi
@@ -216,6 +223,9 @@ npm test
 ```bash
 npm run bundle
 ```
+
+`npm run bundle` пересобирает `worker.js` — его нужно закоммитить вместе с
+изменениями в `src/`, иначе `npm test` напомнит.
 
 Тесты не требуют ключей и не ходят в сеть: канал, OpenAI, Telegram, Threads и
 база подменяются. Проверяется весь путь: архив, отсев, превью, публикация

@@ -538,6 +538,15 @@ console.log('Безопасность по умолчанию');
   ok('два прогона одновременно не делают работу дважды');
 }
 
+console.log('Файл для вставки в Cloudflare');
+{
+  const { bundle } = await import('./bundle.mjs');
+  const { readFileSync, existsSync } = await import('node:fs');
+  const committed = existsSync(here + 'worker.js') ? readFileSync(here + 'worker.js', 'utf8') : '';
+  assert.ok(committed === (await bundle()), 'worker.js устарел: запусти npm run bundle и закоммить его');
+  ok('worker.js собран из текущего кода');
+}
+
 function db() { return env.DB; }
 
 console.log(`\n${n} проверок пройдено`);

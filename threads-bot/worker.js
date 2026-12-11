@@ -1,0 +1,1258 @@
+// src/env.ts
+var VERSION = "2026-12-11";
+var DEFAULTS = {
+  CHANNEL: "into_samadhi",
+  PUBLISH_TIME: "19:00",
+  TIMEZONE: "Europe/Moscow",
+  TRANSCRIBE_MODEL: "gpt-4o-transcribe",
+  WRITER_MODEL: "gpt-4.1",
+  BATCH: "4",
+  MIN_SECONDS: "25",
+  OWN_SOURCES: "Samadhi Club, Anastasia Petrova, Энергия и состояние, Чат💬 Энергия и Состояние",
+  THREADS_API: "https://graph.threads.net",
+  OPENAI_API: "https://api.openai.com/v1"
+};
+function config(env) {
+  const clean = (value) => (value ?? "").trim();
+  const pick = (key) => clean(env[key]) || DEFAULTS[key];
+  const publishTime = /^\d{1,2}:\d{2}$/.test(pick("PUBLISH_TIME")) ? pick("PUBLISH_TIME") : DEFAULTS.PUBLISH_TIME;
+  const [h, m] = publishTime.split(":").map(Number);
+  const num = (key) => {
+    const n = Number(pick(key));
+    return Number.isFinite(n) && n >= 0 ? n : Number(DEFAULTS[key]);
+  };
+  return {
+    openaiKey: clean(env.OPENAI_API_KEY),
+    botToken: clean(env.TELEGRAM_BOT_TOKEN),
+    ownerChatId: clean(env.OWNER_CHAT_ID),
+    threadsToken: clean(env.THREADS_TOKEN),
+    threadsAppSecret: clean(env.THREADS_APP_SECRET),
+    channel: pick("CHANNEL").replace(/^@/, ""),
+    publishMinutes: h * 60 + m,
+    publishTime,
+    timezone: pick("TIMEZONE"),
+    transcribeModel: pick("TRANSCRIBE_MODEL"),
+    writerModel: pick("WRITER_MODEL"),
+    batch: Math.max(1, Math.min(8, num("BATCH"))),
+    minSeconds: num("MIN_SECONDS"),
+    ownSources: pick("OWN_SOURCES").split(",").map((x) => x.trim()).filter(Boolean),
+    threadsApi: pick("THREADS_API").replace(/\/+$/, ""),
+    openaiApi: pick("OPENAI_API").replace(/\/+$/, "")
+  };
+}
+async function derivedKey(cfg, purpose) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(cfg.botToken), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode("samadhi-threads:" + purpose)));
+  return [...sig.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function fingerprint(value) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  return [...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// src/db.ts
+var SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS posts (
+    id INTEGER PRIMARY KEY,
+    posted_at TEXT NOT NULL DEFAULT '',
+    seconds INTEGER NOT NULL DEFAULT 0,
+    caption TEXT NOT NULL DEFAULT '',
+    context TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    transcript TEXT,
+    reason TEXT,
+    title TEXT,
+    parts TEXT NOT NULL DEFAULT '[]',
+    version INTEGER NOT NULL DEFAULT 0,
+    threads_ids TEXT NOT NULL DEFAULT '[]',
+    permalink TEXT,
+    published_at TEXT,
+    tries INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    updated_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS posts_status ON posts (status, id)`,
+  `CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)`,
+  // Which Telegram message shows which piece of which post, so that replying
+  // to a piece can correct exactly that piece.
+  `CREATE TABLE IF NOT EXISTS previews (
+    message_id INTEGER PRIMARY KEY,
+    post_id INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    version INTEGER NOT NULL
+  )`
+];
+var ready = /* @__PURE__ */ new WeakSet();
+async function ensureSchema(db) {
+  if (ready.has(db)) return;
+  await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+  ready.add(db);
+}
+function toPost(row) {
+  const list = (v) => {
+    try {
+      const parsed = JSON.parse(String(v ?? "[]"));
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    id: Number(row.id),
+    posted_at: String(row.posted_at ?? ""),
+    seconds: Number(row.seconds ?? 0),
+    caption: String(row.caption ?? ""),
+    context: String(row.context ?? ""),
+    status: String(row.status),
+    transcript: row.transcript ?? null,
+    reason: row.reason ?? null,
+    title: row.title ?? null,
+    parts: list(row.parts),
+    version: Number(row.version ?? 0),
+    threads_ids: list(row.threads_ids),
+    permalink: row.permalink ?? null,
+    published_at: row.published_at ?? null,
+    tries: Number(row.tries ?? 0),
+    error: row.error ?? null
+  };
+}
+async function getPost(db, id) {
+  const row = await db.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first();
+  return row ? toPost(row) : null;
+}
+async function listPosts(db, status) {
+  const stmt = status ? db.prepare("SELECT * FROM posts WHERE status = ? ORDER BY id").bind(status) : db.prepare("SELECT * FROM posts ORDER BY id");
+  const { results } = await stmt.all();
+  return results.map(toPost);
+}
+async function pendingWork(db, limit) {
+  const { results } = await db.prepare(`SELECT * FROM posts WHERE status = 'new' ORDER BY id LIMIT ?`).bind(limit).all();
+  return results.map(toPost);
+}
+async function nextQueued(db) {
+  const row = await db.prepare(`SELECT * FROM posts WHERE status = 'queued' ORDER BY id LIMIT 1`).first();
+  return row ? toPost(row) : null;
+}
+async function counts(db) {
+  const { results } = await db.prepare("SELECT status, COUNT(*) AS n FROM posts GROUP BY status").all();
+  const out = { new: 0, queued: 0, publishing: 0, published: 0, skipped: 0, rejected: 0, failed: 0 };
+  for (const r of results) out[String(r.status)] = Number(r.n);
+  return out;
+}
+async function insertFound(db, rows) {
+  if (!rows.length) return;
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  await db.batch(
+    rows.map(
+      (r) => db.prepare(
+        `INSERT OR IGNORE INTO posts (id, posted_at, seconds, caption, context, status, reason, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(r.id, r.posted_at, r.seconds, r.caption, r.context, r.status, r.reason ?? null, now)
+    )
+  );
+}
+async function updatePost(db, id, patch) {
+  const keys = Object.keys(patch);
+  if (!keys.length) return;
+  const values = keys.map((k) => {
+    const v = patch[k];
+    return Array.isArray(v) ? JSON.stringify(v) : v ?? null;
+  });
+  await db.prepare(`UPDATE posts SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).bind(...values, (/* @__PURE__ */ new Date()).toISOString(), id).run();
+}
+async function getState(db, key) {
+  const row = await db.prepare("SELECT value FROM state WHERE key = ?").bind(key).first();
+  return row ? row.value ?? null : null;
+}
+async function setState(db, key, value) {
+  if (value === null) {
+    await db.prepare("DELETE FROM state WHERE key = ?").bind(key).run();
+    return;
+  }
+  await db.prepare("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(key, String(value)).run();
+}
+async function acquireLock(db, now, holdMs) {
+  await db.prepare(`INSERT OR IGNORE INTO state (key, value) VALUES ('lock', '0')`).run();
+  const res = await db.prepare(`UPDATE state SET value = ? WHERE key = 'lock' AND CAST(value AS INTEGER) < ?`).bind(String(now + holdMs), now).run();
+  return (res.meta?.changes ?? 0) > 0;
+}
+async function releaseLock(db) {
+  await setState(db, "lock", "0");
+}
+async function rememberPreview(db, messageId, postId, part, version) {
+  await db.prepare("INSERT OR REPLACE INTO previews (message_id, post_id, part, version) VALUES (?, ?, ?, ?)").bind(messageId, postId, part, version).run();
+}
+async function findPreview(db, messageId) {
+  const row = await db.prepare("SELECT * FROM previews WHERE message_id = ?").bind(messageId).first();
+  return row ? { postId: Number(row.post_id), part: Number(row.part), version: Number(row.version) } : null;
+}
+
+// src/channel.ts
+var UA = "Mozilla/5.0 (compatible; samadhi-threads/1.0)";
+async function fetchAfter(channel, after) {
+  const res = await fetch(`https://t.me/s/${channel}?after=${Math.max(1, after)}`, { headers: { "user-agent": UA } });
+  if (!res.ok) throw new Error(`t.me ${res.status}`);
+  return parsePage(await res.text(), channel).filter((p) => p.id > after);
+}
+async function fetchPost(channel, id) {
+  const res = await fetch(`https://t.me/${channel}/${id}?embed=1&mode=tme`, { headers: { "user-agent": UA } });
+  if (!res.ok) throw new Error(`t.me ${res.status}`);
+  return parsePage(await res.text(), channel).find((p) => p.id === id) ?? null;
+}
+function parsePage(html, channel) {
+  const marker = new RegExp(`data-post="${escapeRe(channel)}/(\\d+)"`, "gi");
+  const starts = [];
+  for (const m of html.matchAll(marker)) starts.push({ id: Number(m[1]), at: m.index ?? 0 });
+  const posts = [];
+  starts.forEach((s, i) => {
+    const chunk = html.slice(s.at, i + 1 < starts.length ? starts[i + 1].at : html.length);
+    let replyTo = "";
+    const reply = chunk.match(/<a class="tgme_widget_message_reply[\s\S]*?<\/a>/);
+    let body = chunk;
+    if (reply) {
+      const quoted = reply[0].match(/js-message_reply_text[^>]*>([\s\S]*?)<\/div>/);
+      replyTo = quoted ? toText(quoted[1]) : "";
+      body = chunk.replace(reply[0], "");
+    }
+    const text2 = body.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+    const audio = body.match(/<audio[^>]*class="[^"]*tgme_widget_message_voice[^"]*"[^>]*src="([^"]+)"/) ?? body.match(/<audio[^>]*src="([^"]+)"[^>]*class="[^"]*tgme_widget_message_voice/);
+    const duration = body.match(/tgme_widget_message_voice_duration[^>]*>\s*([\d:]+)/);
+    const date = body.match(/<time[^>]*datetime="([^"]+)"/);
+    posts.push({
+      id: s.id,
+      date: date ? date[1] : "",
+      text: text2 ? toText(text2[1]) : "",
+      replyTo,
+      voice: audio ? { url: decode(audio[1]), seconds: duration ? toSeconds(duration[1]) : 0 } : null,
+      forwardedFrom: forwardedFrom(body)
+    });
+  });
+  return posts;
+}
+function forwardedFrom(body) {
+  const m = body.match(/<div class="tgme_widget_message_forwarded_from[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+  if (!m) return "";
+  return toText(m[1]).replace(/^Forwarded from\s*/i, "").trim() || "?";
+}
+function isOwnSource(name, own) {
+  if (!name) return true;
+  const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return own.some((o) => norm(o) === norm(name));
+}
+function toSeconds(value) {
+  return value.split(":").reduce((sum, part) => sum * 60 + Number(part || 0), 0);
+}
+function toText(html) {
+  return decode(
+    html.replace(/<br\s*\/?>/gi, "\n").replace(/<i class="emoji"[^>]*>(?:<b>)?([\s\S]*?)(?:<\/b>)?<\/i>/g, "$1").replace(/<[^>]+>/g, "")
+  ).replace(/[ \t]+\n/g, "\n").trim();
+}
+function decode(s) {
+  return s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+}
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// src/prompt.ts
+var MAX_CHARS = 480;
+var MIN_PARTS = 2;
+var MAX_PARTS = 4;
+var WRITER_SYSTEM = `
+Ты помогаешь Анастасии Петровой, автору канала «Энергия и состояние» о
+состоянии, энергии и осознанности. Тебе дают расшифровку её голосового
+сообщения из Telegram-канала. Твоя задача — решить, есть ли в нём законченная
+мысль, и если есть, сделать из неё цепочку постов для Threads.
+
+ШАГ 1. ПОДХОДИТ ЛИ ГОЛОСОВОЕ
+Подходит, если в нём есть одна цельная мысль, которую поймёт человек, не
+видевший канала: наблюдение, принцип, история с выводом, ответ на вопрос,
+понятный сам по себе.
+Не подходит:
+- анонсы и организационное: эфир, новое видео, запись, «через 20 минут»,
+  клуб, курс, подписка, цены, скидки, розыгрыши;
+- приветствия, благодарности, короткие реакции, «как дела»;
+- ответ конкретному человеку, который без его вопроса не понять;
+- мысль оборвана или не доведена до конца;
+- голосовое почти целиком состоит из пересказа чужих слов.
+Если сомневаешься — не подходит. Пропустить хороший пост не страшно, выпустить
+слабый от её имени — плохо.
+
+ШАГ 2. ЦЕПОЧКА (только если подходит)
+Цепочка из ${MIN_PARTS}–${MAX_PARTS} постов. Каждый пост — не длиннее ${MAX_CHARS} знаков
+с пробелами, и каждый можно прочитать сам по себе.
+- Первый пост — крючок: самая сильная её фраза или вопрос из этого голосового,
+  после которого хочется читать дальше. Не пересказ, а суть.
+- Дальше — развитие мысли в её порядке.
+- Последний — её вывод или практический шаг, если он у неё был. Не придумывай
+  вывод, если его не было.
+- Короткие абзацы, пустая строка между ними.
+
+ГОЛОС — ЭТО ГЛАВНОЕ
+Пиши её словами и оборотами, от первого лица, так, как она говорит. Сохраняй
+её обращения к читателю («ребят», на «вы») и её прямоту. Убирай только
+слова-паразиты, повторы, оговорки и то, что живо только в устной речи.
+Нельзя:
+- добавлять мысли, примеры, факты, цифры, цитаты, которых нет в голосовом;
+- делать текст пафосным, эзотерическим или «продающим»;
+- морализировать от себя;
+- упоминать голосовое, канал, эфир, Telegram, «сегодня поговорим»;
+- хэштеги, эмодзи, ссылки, призывы подписаться;
+- медицинские и психотерапевтические советы и обещания результата — если такой
+  кусок в голосовом есть, просто не бери его.
+
+Вместе с расшифровкой тебе могут дать ПОДПИСЬ — то, что она сама написала
+под голосовым. Обычно это тема в одну строку, её собственными словами. Если
+подпись — про мысль, а не анонс, её можно взять в первый пост как крючок.
+Ещё может быть КОНТЕКСТ — вопрос, на который она отвечает, или пост, вышедший
+прямо перед голосовым. Он нужен только чтобы понять, о чём речь, и может быть
+вообще не связан с голосовым. Контекст в пост не переноси и не цитируй.
+
+ОТВЕТ — СТРОГО JSON:
+{"suitable": true|false,
+ "reason": "одна короткая фраза, почему подходит или нет",
+ "title": "тема в 2–5 словах",
+ "posts": ["первый пост", "второй пост"]}
+Если suitable = false, posts — пустой список.
+`.trim();
+function writerUser(input, previous) {
+  const lines = [`Дата голосового: ${input.date.slice(0, 10)}`];
+  if (input.caption) lines.push(`Подпись (её слова): ${input.caption}`);
+  if (input.context) lines.push(`Контекст (вопрос, на который она отвечает, или пост перед голосовым): ${input.context}`);
+  lines.push("", "РАСШИФРОВКА:", input.transcript);
+  if (previous?.length) {
+    lines.push(
+      "",
+      "ПРОШЛАЯ ВЕРСИЯ ЦЕПОЧКИ — Анастасия попросила переписать её:",
+      ...previous.map((p, i) => `--- ${i + 1} ---
+${p}`),
+      "",
+      "Сделай заметно по-другому: другой крючок в первом посте, другие акценты. Всё так же только её словами и только из этого голосового. Голосовое уже признано подходящим, поэтому suitable = true."
+    );
+  }
+  return lines.join("\n");
+}
+var TRANSCRIBE_HINT = "Анастасия Петрова, канал «Энергия и состояние». Самадхи, осознанность, медитация, практика, состояние, энергия, ум, тело, наблюдатель, проработки.";
+
+// src/openai.ts
+var SetupError = class extends Error {
+};
+async function check(res, what) {
+  if (res.ok) return;
+  const body = (await res.text()).slice(0, 400);
+  const msg = `${what}: OpenAI ${res.status} ${body}`;
+  if ([401, 403, 404].includes(res.status) || /insufficient_quota|model_not_found/.test(body)) throw new SetupError(msg);
+  throw new Error(msg);
+}
+async function transcribe(cfg, audio) {
+  const form2 = new FormData();
+  form2.append("file", new Blob([audio], { type: "audio/ogg" }), "voice.ogg");
+  form2.append("model", cfg.transcribeModel);
+  form2.append("language", "ru");
+  form2.append("prompt", TRANSCRIBE_HINT);
+  form2.append("response_format", "json");
+  const res = await fetch(`${cfg.openaiApi}/audio/transcriptions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${cfg.openaiKey}` },
+    body: form2
+  });
+  await check(res, "Расшифровка");
+  const data = await res.json();
+  return (data.text ?? "").trim();
+}
+async function ask(cfg, messages) {
+  const res = await fetch(`${cfg.openaiApi}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${cfg.openaiKey}`, "content-type": "application/json" },
+    // No temperature: newer reasoning models reject anything but the default.
+    body: JSON.stringify({ model: cfg.writerModel, response_format: { type: "json_object" }, messages })
+  });
+  await check(res, "Написание поста");
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content ?? "";
+}
+function parse(raw) {
+  let obj;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    throw new Error("Модель ответила не JSON: " + raw.slice(0, 200));
+  }
+  const posts = Array.isArray(obj.posts) ? obj.posts.map((p) => tidy(String(p))).filter(Boolean) : [];
+  return {
+    suitable: obj.suitable === true,
+    reason: String(obj.reason ?? "").trim(),
+    title: String(obj.title ?? "").trim(),
+    posts
+  };
+}
+function problems(posts) {
+  const issues = [];
+  if (posts.length < MIN_PARTS || posts.length > MAX_PARTS) {
+    issues.push(`в цепочке ${posts.length} постов, а нужно от ${MIN_PARTS} до ${MAX_PARTS}`);
+  }
+  posts.forEach((p, i) => {
+    if (p.length > MAX_CHARS) issues.push(`пост ${i + 1} длиной ${p.length} знаков, а можно не больше ${MAX_CHARS}`);
+  });
+  return issues.join("; ");
+}
+async function write(cfg, input, previous) {
+  const messages = [
+    { role: "system", content: WRITER_SYSTEM },
+    { role: "user", content: writerUser(input, previous) }
+  ];
+  const raw = await ask(cfg, messages);
+  let draft = parse(raw);
+  if (previous?.length) draft.suitable = true;
+  if (!draft.suitable) return { ...draft, posts: [] };
+  const issue = problems(draft.posts);
+  if (issue) {
+    const again = await ask(cfg, [
+      ...messages,
+      { role: "assistant", content: raw },
+      { role: "user", content: `Исправь: ${issue}. Смысл и слова не меняй, только раздели или сократи. Ответ — тот же JSON.` }
+    ]);
+    const fixed = parse(again);
+    if (fixed.posts.length) draft = { ...draft, posts: fixed.posts };
+  }
+  draft.posts = fitParts(draft.posts);
+  if (problems(draft.posts)) throw new Error("Не получилось уложить цепочку в правила Threads: " + problems(draft.posts));
+  return draft;
+}
+function fitParts(posts) {
+  const out = [];
+  for (const post of posts) {
+    if (post.length <= MAX_CHARS) {
+      out.push(post);
+      continue;
+    }
+    const sentences = post.match(/[^.!?…]+[.!?…]+[)»"]*\s*|[^.!?…]+$/g) ?? [post];
+    let current = "";
+    for (const s of sentences) {
+      if (current && (current + s).trim().length > MAX_CHARS) {
+        out.push(current.trim());
+        current = "";
+      }
+      current += s;
+    }
+    if (current.trim()) out.push(current.trim());
+  }
+  return out;
+}
+function tidy(s) {
+  return s.replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+async function listModels(cfg) {
+  const res = await fetch(`${cfg.openaiApi}/models`, { headers: { authorization: `Bearer ${cfg.openaiKey}` } });
+  await check(res, "Список моделей");
+  const data = await res.json();
+  return (data.data ?? []).map((m) => m.id);
+}
+
+// src/threads.ts
+var ThreadsError = class extends Error {
+};
+async function call(url, init) {
+  const res = await fetch(url, init);
+  const text2 = await res.text();
+  let data = {};
+  try {
+    data = JSON.parse(text2);
+  } catch {
+  }
+  if (!res.ok || data.error) {
+    const err = data.error?.message ?? text2.slice(0, 300);
+    throw new ThreadsError(`Threads ${res.status}: ${err}`);
+  }
+  return data;
+}
+var form = (fields) => ({
+  method: "POST",
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams(fields).toString()
+});
+var DAY_MS = 24 * 3600 * 1e3;
+var REFRESH_EVERY_MS = 7 * DAY_MS;
+async function currentToken(db, cfg) {
+  const source = await getState(db, "threads_token_source");
+  const stored = await getState(db, "threads_token");
+  if (stored && source === await fingerprint(cfg.threadsToken)) return stored;
+  return cfg.threadsToken;
+}
+async function store(db, token, expiresIn, now) {
+  const secs = Number(expiresIn);
+  await setState(db, "threads_token", token);
+  await setState(db, "threads_token_refreshed", now.toISOString());
+  await setState(db, "threads_token_expires", Number.isFinite(secs) && secs > 0 ? new Date(now.getTime() + secs * 1e3).toISOString() : null);
+  await setState(db, "threads_token_error", null);
+}
+async function keepTokenAlive(db, cfg, now) {
+  if (!cfg.threadsToken) return null;
+  const fp = await fingerprint(cfg.threadsToken);
+  if (await getState(db, "threads_token_source") !== fp) {
+    await setState(db, "threads_token", cfg.threadsToken);
+    await setState(db, "threads_token_source", fp);
+    await setState(db, "threads_token_adopted", now.toISOString());
+    for (const k of ["threads_token_refreshed", "threads_token_expires", "threads_token_tried", "threads_token_error"]) {
+      await setState(db, k, null);
+    }
+  }
+  const refreshed = await getState(db, "threads_token_refreshed");
+  if (refreshed && now.getTime() - Date.parse(refreshed) < REFRESH_EVERY_MS) return null;
+  const tried = await getState(db, "threads_token_tried");
+  if (tried && now.getTime() - Date.parse(tried) < DAY_MS / 2) return null;
+  await setState(db, "threads_token_tried", now.toISOString());
+  const token = await getState(db, "threads_token") ?? cfg.threadsToken;
+  if (!refreshed && cfg.threadsAppSecret) {
+    try {
+      const data = await call(`${cfg.threadsApi}/access_token?` + new URLSearchParams({
+        grant_type: "th_exchange_token",
+        client_secret: cfg.threadsAppSecret,
+        access_token: token
+      }));
+      await store(db, String(data.access_token), data.expires_in, now);
+      return null;
+    } catch {
+    }
+  }
+  try {
+    const data = await call(`${cfg.threadsApi}/refresh_access_token?` + new URLSearchParams({
+      grant_type: "th_refresh_token",
+      access_token: token
+    }));
+    await store(db, String(data.access_token), data.expires_in, now);
+    return null;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await setState(db, "threads_token_error", msg);
+    return msg;
+  }
+}
+async function tokenAtRisk(db, now) {
+  const expires = await getState(db, "threads_token_expires");
+  if (expires) return Date.parse(expires) - now.getTime() < 10 * DAY_MS;
+  const adopted = await getState(db, "threads_token_adopted");
+  return !!adopted && now.getTime() - Date.parse(adopted) > 2 * DAY_MS;
+}
+async function me(cfg, token) {
+  const data = await call(`${cfg.threadsApi}/v1.0/me?` + new URLSearchParams({ fields: "id,username", access_token: token }));
+  return { id: String(data.id), username: String(data.username ?? "") };
+}
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitReady(cfg, token, container, pauseMs) {
+  for (let i = 0; i < 10; i++) {
+    let status = "";
+    try {
+      const data = await call(`${cfg.threadsApi}/v1.0/${container}?` + new URLSearchParams({ fields: "status,error_message", access_token: token }));
+      status = String(data.status ?? "");
+      if (status === "ERROR" || status === "EXPIRED") throw new ThreadsError(`Threads не принял текст: ${data.error_message ?? status}`);
+    } catch (e) {
+      if (e instanceof ThreadsError && /не принял/.test(e.message)) throw e;
+    }
+    if (status === "FINISHED" || status === "PUBLISHED") return;
+    await sleep(pauseMs);
+  }
+}
+async function publishChain(cfg, token, parts, done, onPiece, pauseMs = 2e3) {
+  const user = await me(cfg, token);
+  const ids = [...done];
+  for (let i = ids.length; i < parts.length; i++) {
+    const fields = { media_type: "TEXT", text: parts[i], access_token: token };
+    if (i > 0) fields.reply_to_id = ids[i - 1];
+    const container = await call(`${cfg.threadsApi}/v1.0/${user.id}/threads`, form(fields));
+    await waitReady(cfg, token, String(container.id), pauseMs);
+    const published = await call(
+      `${cfg.threadsApi}/v1.0/${user.id}/threads_publish`,
+      form({ creation_id: String(container.id), access_token: token })
+    );
+    ids.push(String(published.id));
+    await onPiece(ids);
+  }
+  let permalink = null;
+  try {
+    const data = await call(`${cfg.threadsApi}/v1.0/${ids[0]}?` + new URLSearchParams({ fields: "permalink", access_token: token }));
+    permalink = data.permalink ? String(data.permalink) : null;
+  } catch {
+  }
+  if (!permalink && user.username) permalink = `https://www.threads.net/@${user.username}`;
+  return { ids, permalink };
+}
+
+// src/telegram.ts
+async function tg(cfg, method, body) {
+  const res = await fetch(`https://api.telegram.org/bot${cfg.botToken}/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.ok) throw new Error(`Telegram ${method}: ${data.description ?? res.status}`);
+  return data.result ?? {};
+}
+async function send(cfg, chatId, html, buttons) {
+  const result = await tg(cfg, "sendMessage", {
+    chat_id: chatId,
+    text: html,
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+    ...buttons ? { reply_markup: { inline_keyboard: buttons } } : {}
+  });
+  return Number(result.message_id);
+}
+async function dropButtons(cfg, chatId, messageId) {
+  try {
+    await tg(cfg, "editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
+  } catch {
+  }
+}
+async function answerButton(cfg, callbackId, text2) {
+  try {
+    await tg(cfg, "answerCallbackQuery", { callback_query_id: callbackId, text: text2 });
+  } catch {
+  }
+}
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// src/time.ts
+function local(date, timezone) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
+}
+function addDays(day, n) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+var NOTICE_MINUTES = 120;
+function slotDay(now, timezone, publishMinutes, lastPublishedDay) {
+  const t = local(now, timezone);
+  const todayFree = lastPublishedDay !== t.day && t.minutes + NOTICE_MINUTES <= publishMinutes;
+  return todayFree ? t.day : addDays(t.day, 1);
+}
+function humanDay(day, now, timezone) {
+  const today = local(now, timezone).day;
+  if (day === today) return "сегодня";
+  if (day === addDays(today, 1)) return "завтра";
+  return ruDate(day);
+}
+var MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+function ruDate(day, withYear = false) {
+  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]}${withYear ? " " + y : ""}`;
+}
+
+// src/flow.ts
+var ALERT_EVERY_MS = 6 * 3600 * 1e3;
+var MAX_TRIES = 3;
+var PAGES_PER_RUN = 3;
+async function tick(env, now) {
+  const cfg = config(env);
+  const db = env.DB;
+  await ensureSchema(db);
+  if (!await acquireLock(db, now.getTime(), 12 * 60 * 1e3)) return;
+  try {
+    await step(db, cfg, now, "publish", () => maybePublish(db, cfg, now));
+    await step(db, cfg, now, "token", async () => {
+      const err = await keepTokenAlive(db, cfg, now);
+      if (err && await tokenAtRisk(db, now)) {
+        throw new Error(`Не получается продлить доступ к Threads, скоро он закончится. Нужен новый токен (как в инструкции, шаг про Threads). Ошибка: ${err}`);
+      }
+    });
+    await step(db, cfg, now, "rewrite", () => finishPendingRewrite(db, cfg, now));
+    await step(db, cfg, now, "discover", () => discover(db, cfg));
+    await step(db, cfg, now, "process", () => processBatch(db, cfg));
+    await step(db, cfg, now, "preview", () => ensurePreview(db, cfg, now));
+    await step(db, cfg, now, "summary", () => archiveSummary(db, cfg, now));
+  } finally {
+    await releaseLock(db);
+  }
+}
+async function step(db, cfg, now, key, fn) {
+  try {
+    await fn();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[${key}]`, msg);
+    await alert(db, cfg, key, msg, now);
+  }
+}
+async function alert(db, cfg, key, msg, now) {
+  if (!cfg.ownerChatId) return;
+  const last = await getState(db, `alert:${key}`);
+  if (last && now.getTime() - Date.parse(last) < ALERT_EVERY_MS) return;
+  await setState(db, `alert:${key}`, now.toISOString());
+  try {
+    await send(cfg, cfg.ownerChatId, `⚠️ ${esc(msg.slice(0, 1500))}`);
+  } catch (e) {
+    console.error("alert not delivered", e);
+  }
+}
+async function discover(db, cfg) {
+  let cursor = Number(await getState(db, "cursor") ?? 0);
+  for (let page = 0; page < PAGES_PER_RUN; page++) {
+    const posts = (await fetchAfter(cfg.channel, cursor)).sort((a, b) => a.id - b.id);
+    if (!posts.length) {
+      await setState(db, "caught_up", 1);
+      return;
+    }
+    const rows = [];
+    let prev = null;
+    for (const p of posts) {
+      if (p.voice && isOwnSource(p.forwardedFrom, cfg.ownSources)) {
+        const short = p.voice.seconds > 0 && p.voice.seconds < cfg.minSeconds;
+        rows.push({
+          id: p.id,
+          posted_at: p.date,
+          seconds: p.voice.seconds,
+          caption: p.text.slice(0, 1500),
+          context: (p.replyTo || nearbyText(prev, p)).slice(0, 1500),
+          status: short ? "skipped" : "new",
+          reason: short ? "слишком короткое" : void 0
+        });
+      }
+      prev = p;
+    }
+    await insertFound(db, rows);
+    cursor = Math.max(cursor, ...posts.map((p) => p.id));
+    await setState(db, "cursor", cursor);
+  }
+}
+function nearbyText(prev, p) {
+  if (!prev || prev.voice || !prev.text) return "";
+  const gap = Date.parse(p.date) - Date.parse(prev.date);
+  return gap >= 0 && gap < 6 * 3600 * 1e3 ? prev.text : "";
+}
+async function processBatch(db, cfg) {
+  for (const row of await pendingWork(db, cfg.batch)) {
+    try {
+      let transcript = row.transcript;
+      if (!transcript) {
+        const fresh = await fetchPost(cfg.channel, row.id);
+        if (!fresh?.voice) {
+          await updatePost(db, row.id, { status: "skipped", reason: "голосового больше нет в канале" });
+          continue;
+        }
+        const audio = await fetch(fresh.voice.url);
+        if (!audio.ok) throw new Error(`аудио не скачалось: ${audio.status}`);
+        transcript = await transcribe(cfg, await audio.arrayBuffer());
+        await updatePost(db, row.id, { transcript });
+      }
+      if (transcript.length < 80) {
+        await updatePost(db, row.id, { status: "skipped", reason: "почти нет слов" });
+        continue;
+      }
+      const draft = await write(cfg, { transcript, caption: row.caption, context: row.context, date: row.posted_at });
+      await updatePost(
+        db,
+        row.id,
+        draft.suitable ? { status: "queued", reason: draft.reason, title: draft.title, parts: draft.posts, version: 1, error: null } : { status: "skipped", reason: draft.reason || "нет законченной мысли", title: draft.title, error: null }
+      );
+    } catch (e) {
+      if (e instanceof SetupError) throw e;
+      const tries = row.tries + 1;
+      const msg = e instanceof Error ? e.message : String(e);
+      await updatePost(db, row.id, { tries, error: msg, status: tries >= MAX_TRIES ? "failed" : "new" });
+    }
+  }
+}
+async function ensurePreview(db, cfg, now) {
+  if (!cfg.ownerChatId) return;
+  const current = Number(await getState(db, "next_id"));
+  if (current) {
+    const post = await getPost(db, current);
+    if (post && (post.status === "queued" || post.status === "publishing")) return;
+  }
+  const next = await nextQueued(db);
+  if (!next) {
+    await setState(db, "next_id", null);
+    return;
+  }
+  const day = slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
+  await sendPreview(db, cfg, next, day, now);
+  await setState(db, "next_id", next.id);
+  await setState(db, "next_day", day);
+}
+async function sendPreview(db, cfg, post, day, now) {
+  const n = post.parts.length;
+  const when = `${humanDay(day, now, cfg.timezone)} в ${cfg.publishTime}`;
+  const link = `https://t.me/${cfg.channel}/${post.id}`;
+  let last = 0;
+  for (let i = 0; i < n; i++) {
+    const head = i === 0 ? `🗓 <b>${capitalize(when)}</b> выйдет цепочка из ${n} ${n === 1 ? "поста" : "постов"}
+Из голосового от ${ruDate(post.posted_at, true)} · <a href="${link}">послушать</a>
+
+` : "";
+    const foot = i === n - 1 ? "\n\n<i>Поправить кусочек — ответь на него исправленным текстом.</i>" : "";
+    const buttons = i === n - 1 ? [[
+      { text: "🔄 Переписать", callback_data: `rw:${post.id}:${post.version}` },
+      { text: "🚫 Не публиковать", callback_data: `no:${post.id}:${post.version}` }
+    ]] : void 0;
+    last = await send(cfg, cfg.ownerChatId, `${head}<b>${i + 1}/${n}</b>
+${esc(post.parts[i])}${foot}`, buttons);
+    await rememberPreview(db, last, post.id, i, post.version);
+  }
+  await setState(db, "preview_message", last);
+}
+async function maybePublish(db, cfg, now) {
+  if (!cfg.ownerChatId || !cfg.threadsToken) return;
+  if (await getState(db, "paused") === "1") return;
+  const t = local(now, cfg.timezone);
+  if (t.minutes < cfg.publishMinutes) return;
+  if (await getState(db, "last_day") === t.day) return;
+  const nextId = Number(await getState(db, "next_id"));
+  const day = await getState(db, "next_day");
+  if (!nextId || !day || day > t.day) return;
+  const post = await getPost(db, nextId);
+  if (!post || post.status !== "queued" && post.status !== "publishing") return;
+  const attempts = await getState(db, "attempt_day") === t.day ? Number(await getState(db, "attempt_count")) : 0;
+  if (attempts >= MAX_TRIES) return;
+  await setState(db, "attempt_day", t.day);
+  await setState(db, "attempt_count", attempts + 1);
+  try {
+    const token = await currentToken(db, cfg);
+    const out = await publishChain(
+      cfg,
+      token,
+      post.parts,
+      post.threads_ids,
+      (ids) => updatePost(db, post.id, { threads_ids: ids, status: "publishing" })
+    );
+    await updatePost(db, post.id, {
+      status: "published",
+      threads_ids: out.ids,
+      permalink: out.permalink,
+      published_at: now.toISOString(),
+      error: null
+    });
+    await setState(db, "last_day", t.day);
+    await setState(db, "next_id", null);
+    await setState(db, "next_day", null);
+    const preview = Number(await getState(db, "preview_message"));
+    if (preview) await dropButtons(cfg, cfg.ownerChatId, preview);
+    const title = esc(post.title || "цепочка");
+    await send(cfg, cfg.ownerChatId, out.permalink ? `✅ Вышло в Threads: <a href="${out.permalink}">${title}</a>` : `✅ Вышло в Threads: ${title}`);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await updatePost(db, post.id, { error: msg });
+    const last = attempts + 1 >= MAX_TRIES;
+    await alert(
+      db,
+      cfg,
+      last ? `publish-final:${t.day}` : "publish",
+      last ? `Сегодня пост в Threads так и не вышел (${MAX_TRIES} попытки). Завтра в ${cfg.publishTime} попробую снова. Ошибка: ${msg}` : `Не получилось опубликовать в Threads, через 15 минут попробую ещё раз. Ошибка: ${msg}`,
+      now
+    );
+  }
+}
+async function rewrite(db, cfg, postId, version, now) {
+  const post = await getPost(db, postId);
+  if (!post || post.version !== version || post.status !== "queued" || !post.transcript) {
+    await setState(db, "rewrite_pending", null);
+    return;
+  }
+  const draft = await write(cfg, { transcript: post.transcript, caption: post.caption, context: post.context, date: post.posted_at }, post.parts);
+  const updated = { ...post, parts: draft.posts, title: draft.title || post.title, version: post.version + 1 };
+  await updatePost(db, post.id, { parts: updated.parts, title: updated.title, version: updated.version });
+  await setState(db, "rewrite_pending", null);
+  const isNext = Number(await getState(db, "next_id")) === post.id;
+  const day = isNext && await getState(db, "next_day") || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
+  await sendPreview(db, cfg, updated, day, now);
+}
+async function finishPendingRewrite(db, cfg, now) {
+  const pending = await getState(db, "rewrite_pending");
+  if (!pending) return;
+  const [id, version, at] = pending.split(":");
+  if (now.getTime() - Number(at) < 90 * 1e3) return;
+  await setState(db, "rewrite_pending", null);
+  try {
+    await rewrite(db, cfg, Number(id), Number(version), now);
+  } catch (e) {
+    console.error("rewrite", e instanceof Error ? e.message : e);
+    if (cfg.ownerChatId) {
+      await send(cfg, cfg.ownerChatId, "Не получилось переписать, пост остался прежним. /next покажет его снова с кнопками.");
+    }
+  }
+}
+async function archiveSummary(db, cfg, now) {
+  if (!cfg.ownerChatId || await getState(db, "summary_sent")) return;
+  if (await getState(db, "caught_up") !== "1") return;
+  const c = await counts(db);
+  if (c.new > 0) return;
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const ready2 = c.queued + c.publishing + c.published;
+  const until = ruDate(addDays(local(now, cfg.timezone).day, c.queued), true);
+  await send(
+    cfg,
+    cfg.ownerChatId,
+    `🎉 Разобрала весь архив канала.
+
+Голосовых: ${total}. Из них получилось цепочек для Threads: <b>${ready2}</b>. Остальные — анонсы, приветствия, короткие ответы или незаконченные мысли, их видно на странице /bank.
+
+Готовых постов хватит примерно до <b>${until}</b>. Новые голосовые я подхватываю сама и ставлю в конец очереди.`
+  );
+  await setState(db, "summary_sent", 1);
+}
+async function statusText(db, cfg, now) {
+  const c = await counts(db);
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const today = local(now, cfg.timezone).day;
+  const lines = ["📊 <b>Как дела у бота</b>", ""];
+  lines.push(`Голосовых в канале нашла: ${total}`);
+  lines.push(`Ещё разбираю: ${c.new}${await getState(db, "caught_up") === "1" ? "" : " (и продолжаю искать в архиве)"}`);
+  lines.push(`Готовых цепочек в очереди: <b>${c.queued}</b>${c.queued ? ` — хватит примерно до ${ruDate(addDays(today, c.queued), true)}` : ""}`);
+  lines.push(`Уже вышло в Threads: ${c.published}`);
+  lines.push(`Пропущено (нет законченной мысли): ${c.skipped}`);
+  if (c.rejected) lines.push(`Ты убрала: ${c.rejected}`);
+  if (c.failed) lines.push(`Не получилось разобрать: ${c.failed}`);
+  lines.push("");
+  const nextDay = await getState(db, "next_day");
+  lines.push(nextDay ? `Следующая цепочка выйдет ${humanDay(nextDay, now, cfg.timezone)} в ${cfg.publishTime}.` : "Следующей цепочки пока нет.");
+  if (await getState(db, "paused") === "1") lines.push("⏸ Публикация на паузе. Продолжить — /resume");
+  const expires = await getState(db, "threads_token_expires");
+  if (expires) lines.push(`Доступ к Threads продлён до ${ruDate(expires.slice(0, 10), true)} (продлеваю сама).`);
+  return lines.join("\n");
+}
+function capitalize(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// src/bot.ts
+var HELP = [
+  "Я беру голосовые из канала «Энергия и состояние» и каждый день в 19:00 публикую из них цепочку в Threads.",
+  "Накануне я показываю тебе, что выйдет. Ничего не делать — значит «да».",
+  "",
+  "/status — сколько постов готово и когда следующий",
+  "/next — показать следующий пост ещё раз",
+  "/pause — не публиковать, пока не скажешь",
+  "/resume — продолжить",
+  "/bank — все посты и расшифровки на одной странице"
+].join("\n");
+async function handleUpdate(env, update, origin, waitUntil, now = /* @__PURE__ */ new Date()) {
+  const cfg = config(env);
+  const db = env.DB;
+  await ensureSchema(db);
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    const chat2 = String(cq.message?.chat.id ?? "");
+    if (!cfg.ownerChatId || chat2 !== cfg.ownerChatId) return answerButton(cfg, cq.id, "Это личный бот");
+    const [action, idRaw, versionRaw] = String(cq.data ?? "").split(":");
+    const post = await getPost(db, Number(idRaw));
+    const messageId = cq.message?.message_id ?? 0;
+    if (!post || post.version !== Number(versionRaw) || post.status !== "queued") {
+      await dropButtons(cfg, chat2, messageId);
+      return answerButton(cfg, cq.id, "Это уже неактуально");
+    }
+    if (action === "no") {
+      await updatePost(db, post.id, { status: "rejected", reason: "убрала Анастасия" });
+      await dropButtons(cfg, chat2, messageId);
+      await answerButton(cfg, cq.id, "Убрала");
+      await send(cfg, chat2, "🚫 Убрала, этот пост не выйдет.");
+      if (Number(await getState(db, "next_id")) === post.id) {
+        await setState(db, "next_id", null);
+        await ensurePreview(db, cfg, now);
+        if (!await getState(db, "next_id")) await send(cfg, chat2, "Других готовых постов пока нет — пришлю, как только появятся.");
+      }
+      return;
+    }
+    if (action === "rw") {
+      await setState(db, "rewrite_pending", `${post.id}:${post.version}:${now.getTime()}`);
+      await dropButtons(cfg, chat2, messageId);
+      await answerButton(cfg, cq.id, "Переписываю…");
+      await send(cfg, chat2, "🔄 Переписываю, пришлю через минуту.");
+      waitUntil(
+        rewrite(db, cfg, post.id, post.version, now).catch(
+          (e) => (
+            // The next 15-minute run picks it up again; say so only if it keeps failing.
+            console.error("rewrite", e instanceof Error ? e.message : e)
+          )
+        )
+      );
+      return;
+    }
+    return answerButton(cfg, cq.id, "");
+  }
+  const m = update.message;
+  if (!m) return;
+  const chat = String(m.chat.id);
+  const text2 = (m.text ?? "").trim();
+  if (!cfg.ownerChatId || chat !== cfg.ownerChatId) {
+    if (text2.startsWith("/start")) {
+      await send(cfg, chat, `Это личный бот. Твой Telegram ID: <code>${chat}</code>`);
+    }
+    return;
+  }
+  if (m.reply_to_message && text2 && !text2.startsWith("/")) return correctPiece(cfg, db, chat, m.reply_to_message.message_id, text2);
+  const command = text2.split(/[\s@]/)[0].toLowerCase();
+  switch (command) {
+    case "/start":
+    case "/help":
+      return send(cfg, chat, `Привет! ${HELP}`);
+    case "/status":
+      return send(cfg, chat, await statusText(db, cfg, now));
+    case "/next": {
+      const id = Number(await getState(db, "next_id"));
+      const post = id ? await getPost(db, id) : null;
+      if (!post || post.status !== "queued") {
+        await ensurePreview(db, cfg, now);
+        if (!await getState(db, "next_id")) await send(cfg, chat, "Готовых постов пока нет. Я ещё разбираю голосовые — пришлю, как только будет.");
+        return;
+      }
+      const day = await getState(db, "next_day") || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
+      return sendPreview(db, cfg, post, day, now);
+    }
+    case "/pause":
+      await setState(db, "paused", "1");
+      return send(cfg, chat, "⏸ Поставила на паузу. В Threads ничего не выйдет, пока не напишешь /resume. Голосовые я продолжаю разбирать.");
+    case "/resume": {
+      await setState(db, "paused", null);
+      const due = await getState(db, "next_day");
+      const t = local(now, cfg.timezone);
+      let when = "";
+      if (due) {
+        const overdue = due <= t.day && await getState(db, "last_day") !== t.day;
+        when = !overdue ? `${humanDay(due, now, cfg.timezone)} в ${cfg.publishTime}` : t.minutes >= cfg.publishMinutes ? "в ближайшие 15 минут" : `сегодня в ${cfg.publishTime}`;
+      }
+      return send(cfg, chat, `▶️ Продолжаю.${when ? ` Следующий пост выйдет ${when}.` : ""}`);
+    }
+    case "/bank": {
+      const key = await derivedKey(cfg, "bank");
+      return send(cfg, chat, `Все посты и расшифровки: <a href="${origin}/bank?key=${key}">открыть</a>
+Ссылка личная, не пересылай её.`);
+    }
+    default:
+      return send(cfg, chat, HELP);
+  }
+}
+async function correctPiece(cfg, db, chat, replyTo, text2) {
+  const ref = await findPreview(db, replyTo);
+  if (!ref) return send(cfg, chat, "Не поняла, какой кусочек поправить. Ответь прямо на сообщение с кусочком поста.");
+  const post = await getPost(db, ref.postId);
+  if (!post || post.version !== ref.version || post.status !== "queued") {
+    return send(cfg, chat, "Это старая версия поста. Ответь на кусочек из последнего превью.");
+  }
+  const clean = text2.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  if (clean.length > MAX_CHARS) {
+    return send(cfg, chat, `Получилось ${clean.length} знаков, а в один пост Threads влезает до ${MAX_CHARS}. Сократи, пожалуйста, и пришли ещё раз.`);
+  }
+  const parts = [...post.parts];
+  parts[ref.part] = clean;
+  await updatePost(db, post.id, { parts });
+  return send(cfg, chat, `✍️ Поправила кусочек ${ref.part + 1}/${parts.length}:
+
+${esc(clean)}`);
+}
+
+// src/page.ts
+var LABEL = {
+  new: "разбираю",
+  queued: "в очереди",
+  publishing: "выходит",
+  published: "вышел",
+  skipped: "пропущен",
+  rejected: "убран тобой",
+  failed: "ошибка"
+};
+var COLOR = {
+  new: "#8a8a8a",
+  queued: "#2f6f4f",
+  publishing: "#b07a1a",
+  published: "#1f4f8f",
+  skipped: "#8a8a8a",
+  rejected: "#9a3b3b",
+  failed: "#9a3b3b"
+};
+var esc2 = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function bankPage(posts, channel, filter, key) {
+  const total = {};
+  for (const p of posts) total[p.status] = (total[p.status] ?? 0) + 1;
+  const shown = filter ? posts.filter((p) => p.status === filter) : posts;
+  const tabs = [
+    `<a href="?key=${key}"${filter ? "" : ' class="on"'}>все · ${posts.length}</a>`,
+    ...Object.keys(LABEL).filter((s) => total[s]).map((s) => `<a href="?key=${key}&status=${s}"${filter === s ? ' class="on"' : ""}>${LABEL[s]} · ${total[s]}</a>`)
+  ].join("");
+  const items = shown.map((p) => {
+    const parts = p.parts.length ? `<ol>${p.parts.map((t) => `<li>${esc2(t)}</li>`).join("")}</ol>` : "";
+    const transcript = p.transcript ? `<details><summary>расшифровка</summary><p class="tr">${esc2(p.transcript)}</p></details>` : "";
+    const link = p.permalink ? ` · <a href="${esc2(p.permalink)}">в Threads</a>` : "";
+    return `<article>
+  <header>
+    <span class="tag" style="background:${COLOR[p.status]}">${LABEL[p.status]}</span>
+    <a href="https://t.me/${channel}/${p.id}">${p.posted_at ? ruDate(p.posted_at.slice(0, 10), true) : "#" + p.id}</a>
+    · ${Math.floor(p.seconds / 60)}:${String(p.seconds % 60).padStart(2, "0")}${link}
+  </header>
+  ${p.title ? `<h2>${esc2(p.title)}</h2>` : ""}
+  ${p.reason ? `<p class="why">${esc2(p.reason)}</p>` : ""}
+  ${p.error && p.status !== "published" ? `<p class="err">${esc2(p.error)}</p>` : ""}
+  ${parts}
+  ${transcript}
+</article>`;
+  }).join("\n");
+  return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Посты для Threads</title>
+<style>
+  body { font: 16px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #222; background: #faf8f5; margin: 0; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 16px; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  nav a { padding: 4px 10px; border-radius: 999px; background: #eee9e2; color: #333; text-decoration: none; font-size: 14px; }
+  nav a.on { background: #222; color: #fff; }
+  article { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  header { font-size: 14px; color: #666; }
+  header a { color: #666; }
+  .tag { color: #fff; border-radius: 6px; padding: 1px 8px; margin-right: 6px; font-size: 13px; }
+  h2 { font-size: 18px; margin: 8px 0 4px; }
+  .why { color: #666; font-style: italic; margin: 4px 0; font-size: 14px; }
+  .err { color: #9a3b3b; font-size: 14px; }
+  ol { padding-left: 20px; }
+  li { white-space: pre-wrap; margin-bottom: 10px; }
+  details { font-size: 14px; color: #555; }
+  .tr { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+<h1>Посты для Threads</h1>
+<nav>${tabs}</nav>
+${items || "<p>Пока пусто.</p>"}
+</main>
+</body>
+</html>`;
+}
+
+// src/index.ts
+var text = (body, status = 200) => new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+var index_default = {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const cfg = config(env);
+    if (url.pathname === "/telegram" && request.method === "POST") {
+      const expected = await derivedKey(cfg, "webhook");
+      if (request.headers.get("x-telegram-bot-api-secret-token") !== expected) return text("forbidden", 403);
+      const update = await request.json().catch(() => null);
+      if (!update) return text("bad request", 400);
+      try {
+        await handleUpdate(env, update, url.origin, (p) => ctx.waitUntil(p));
+      } catch (e) {
+        console.error("update", e);
+      }
+      return text("ok");
+    }
+    if (url.pathname === "/bank") {
+      if (!cfg.botToken || url.searchParams.get("key") !== await derivedKey(cfg, "bank")) return text("not found", 404);
+      await ensureSchema(env.DB);
+      const status = url.searchParams.get("status");
+      const html = bankPage(await listPosts(env.DB), cfg.channel, status, url.searchParams.get("key") ?? "");
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (url.pathname === "/setup") return text(await setup(env, url.origin));
+    if (url.pathname === "/") {
+      const len = (v) => (v ?? "").trim().length;
+      return text(
+        JSON.stringify(
+          {
+            service: "samadhi-threads",
+            version: VERSION,
+            channel: cfg.channel,
+            publish: `${cfg.publishTime} ${cfg.timezone}`,
+            models: { transcribe: cfg.transcribeModel, writer: cfg.writerModel },
+            database: env.DB ? "подключена" : "НЕТ — добавь привязку D1 с именем DB",
+            owner: cfg.ownerChatId ? "задан" : "не задан — напиши боту /start",
+            // Lengths, not values: a clipped paste shows up as a wrong number.
+            secrets: {
+              OPENAI_API_KEY: len(env.OPENAI_API_KEY),
+              TELEGRAM_BOT_TOKEN: len(env.TELEGRAM_BOT_TOKEN),
+              THREADS_TOKEN: len(env.THREADS_TOKEN),
+              THREADS_APP_SECRET: len(env.THREADS_APP_SECRET)
+            },
+            next: "открой /setup, чтобы подключить бота и проверить все сервисы"
+          },
+          null,
+          2
+        )
+      );
+    }
+    return text("not found", 404);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(tick(env, new Date(event.scheduledTime)));
+  }
+};
+async function setup(env, origin) {
+  const cfg = config(env);
+  const out = ["Проверка бота для Threads", ""];
+  const line = (ok, msg) => out.push(`${ok ? "✅" : "❌"} ${msg}`);
+  if (!env.DB) {
+    line(false, "База не подключена: Settings → Bindings → Add → D1 database, имя переменной DB.");
+  } else {
+    await ensureSchema(env.DB);
+    await setState(env.DB, "origin", origin);
+    line(true, "База подключена");
+  }
+  if (!cfg.botToken) {
+    line(false, "Нет TELEGRAM_BOT_TOKEN — токен бота от @BotFather.");
+  } else {
+    try {
+      const bot = await tg(cfg, "getMe", {});
+      await tg(cfg, "setWebhook", {
+        url: `${origin}/telegram`,
+        secret_token: await derivedKey(cfg, "webhook"),
+        allowed_updates: ["message", "callback_query"],
+        drop_pending_updates: true
+      });
+      line(true, `Telegram-бот @${bot.username} подключён`);
+    } catch (e) {
+      line(false, `Telegram: ${e.message}. Проверь TELEGRAM_BOT_TOKEN.`);
+    }
+  }
+  line(!!cfg.ownerChatId, cfg.ownerChatId ? "Твой Telegram ID задан" : "Нет OWNER_CHAT_ID. Напиши своему боту /start — он ответит твоим ID. Впиши его в секрет OWNER_CHAT_ID. Пока его нет, ничего не публикуется.");
+  if (!cfg.openaiKey) {
+    line(false, "Нет OPENAI_API_KEY.");
+  } else {
+    try {
+      const models = await listModels(cfg);
+      for (const [role, model] of [["расшифровки", cfg.transcribeModel], ["постов", cfg.writerModel]]) {
+        line(models.includes(model), models.includes(model) ? `OpenAI: модель для ${role} ${model} доступна` : `OpenAI: модели ${model} нет у этого ключа. Доступны, например: ${models.filter((m) => /^(gpt|whisper)/.test(m)).slice(0, 12).join(", ")}`);
+      }
+    } catch (e) {
+      line(false, `OpenAI: ${e.message}`);
+    }
+  }
+  if (!cfg.threadsToken) {
+    line(false, "Нет THREADS_TOKEN — токен из кабинета Meta (шаг про Threads в инструкции).");
+  } else {
+    try {
+      const token = env.DB ? await currentToken(env.DB, cfg) : cfg.threadsToken;
+      const user = await me(cfg, token);
+      line(true, `Threads: аккаунт @${user.username}`);
+    } catch (e) {
+      line(false, `Threads: ${e.message}`);
+    }
+  }
+  try {
+    const posts = await fetchAfter(cfg.channel, 1);
+    line(posts.length > 0, posts.length ? `Канал t.me/${cfg.channel} читается` : `Канал t.me/${cfg.channel} пустой или закрытый`);
+  } catch (e) {
+    line(false, `Канал: ${e.message}`);
+  }
+  out.push("", "Если везде ✅ — больше ничего делать не нужно. Бот начнёт разбирать голосовые в течение 15 минут.");
+  return out.join("\n");
+}
+export {
+  index_default as default
+};
