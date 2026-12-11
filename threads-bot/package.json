@@ -1,0 +1,19 @@
+{
+  "name": "samadhi-threads",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "bundle": "node bundle.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node test.mjs",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250109.0",
+    "esbuild": "^0.25.0",
+    "typescript": "~6.0.2",
+    "wrangler": "^4.0.0"
+  }
+}

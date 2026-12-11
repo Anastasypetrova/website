@@ -1,0 +1,29 @@
+name = "samadhi-threads"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+
+# One clock for everything: look for new voice messages, turn a few of them into
+# posts, refresh the Threads token, and at 19:00 Moscow time publish.
+[triggers]
+crons = ["*/15 * * * *"]
+
+# The queue of posts. Create it once and paste the id it prints:
+#   npx wrangler d1 create samadhi-threads
+[[d1_databases]]
+binding = "DB"
+database_name = "samadhi-threads"
+database_id = "PASTE_THE_ID_HERE"
+
+[vars]
+CHANNEL = "into_samadhi"
+PUBLISH_TIME = "19:00"
+TIMEZONE = "Europe/Moscow"
+TRANSCRIBE_MODEL = "gpt-4o-transcribe"
+WRITER_MODEL = "gpt-4.1"
+
+# Secrets — never values here (this repository is public):
+#   npx wrangler secret put OPENAI_API_KEY       (the same key the site's forms use)
+#   npx wrangler secret put TELEGRAM_BOT_TOKEN   (from @BotFather)
+#   npx wrangler secret put OWNER_CHAT_ID        (the bot tells you this number on /start)
+#   npx wrangler secret put THREADS_TOKEN        (from the Meta app dashboard)
+#   npx wrangler secret put THREADS_APP_SECRET   (optional: Meta app secret)

@@ -33,3 +33,7 @@ bot/.wrangler
 # bundled worker, rebuilt on demand
 api/dist
 dist-preview
+
+# Threads bot: dependencies and local wrangler state
+threads-bot/node_modules
+threads-bot/.wrangler
