@@ -1,5 +1,5 @@
 // src/env.ts
-var VERSION = "2026-12-11";
+var VERSION = "2026-12-16";
 var DEFAULTS = {
   CHANNEL: "into_samadhi",
   PUBLISH_TIME: "19:00",
@@ -255,6 +255,86 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// src/style.ts
+var STYLE_VERSION = 2;
+var STYLE_RULES = `
+ГОЛОС: ЭТО ГЛАВНОЕ. ПРАВКА МИНИМАЛЬНАЯ
+Это её речь, а не твой текст. Бери её предложения из расшифровки как есть и
+правь минимально. Есть в расшифровке слово? Бери его, а не синоним
+покрасивее. Своих фраз не пиши, не пересказывай своими словами.
+Мысль должна быть чистой: если она говорит одно и то же несколько раз
+разными словами, оставь один раз, самый сильный вариант. Без повторов.
+Она говорит людям «вы» и часто «ребят». Её живые слова: «смотрите»,
+«понимаете», «просто», «на самом деле», «реально», «вообще». Оставляй их там,
+где она их сказала, и не вставляй туда, где не говорила.
+Короткие предложения. Можно начинать с «А», «И», «Но». Пусть текст будет
+немного неровным, как живая речь. Не вылизывай его.
+Убирай только слова-паразиты («короче», «как бы», «вот», «типа», «ну»,
+«то есть»), повторы, оговорки и то, что живо только в устной речи.
+
+ПРИМЕТЫ ТЕКСТА ОТ НЕЙРОСЕТИ. ИХ БЫТЬ НЕ ДОЛЖНО:
+1. Длинное и среднее тире. Ни одного. Вместо тире точка, запятая или
+   двоеточие, или перестрой фразу. «Тревога это ум» или «Тревога. Это ум».
+2. Концовка, которой не было в голосовом: совет, мораль, призыв.
+   «Попробуйте посмотреть на это под другим углом», «Позвольте себе»,
+   «Подумайте об этом», «Задумайтесь». Последний пост кончается её последней
+   мыслью из голосового.
+3. Вопросы-подводки: «Вы когда-нибудь замечали?», «Задумывались ли вы?»,
+   «Знаете, что самое интересное?»
+4. Книжные и «красивые» слова, которых она не говорила: «по-настоящему»,
+   «словно», «перемены», «выйти за пределы», «истинный», «глубинный»,
+   «пространство», «гармония», «трансформация», «иллюзорный», «ключ к».
+5. Канцелярит и лекторский тон: «является», «данный», «в рамках»,
+   «стоит отметить», «важно понимать», «давайте разберёмся», «главное:».
+6. Приёмы ради эффекта: «это не про X, это про Y», «не X, а Y», перечисления
+   по три, зеркальные фразы, абзацы одной длины.
+7. Многоточия и восклицательные знаки, которых не было в её речи.
+8. Пафос и эзотерика поверх её слов: «вселенная», «исцеление», «вибрации»,
+   если она так не говорила.
+`.trim();
+var TELLS = [
+  { re: /[—–]/, what: "длинное тире" },
+  { re: /…/, what: "многоточие одним знаком «…»" },
+  { re: /по-настоящему/i, what: "«по-настоящему»", unlessSaid: true },
+  { re: /(?<![а-яё])словно(?![а-яё])/i, what: "«словно»", unlessSaid: true },
+  { re: /задумывались|задумайтесь|подумайте об этом/i, what: "подводка «задумывались / задумайтесь»", unlessSaid: true },
+  { re: /замечали ли|когда-нибудь замечали|вы замечали/i, what: "подводка «вы замечали»", unlessSaid: true },
+  { re: /под другим углом/i, what: "концовка «под другим углом»", unlessSaid: true },
+  { re: /позвольте себе/i, what: "«позвольте себе»", unlessSaid: true },
+  { re: /(?<![а-яё])перемен/i, what: "«перемены»", unlessSaid: true },
+  { re: /за пределы|за пределами/i, what: "«за пределы»", unlessSaid: true },
+  { re: /иллюзорн/i, what: "«иллюзорный»", unlessSaid: true },
+  { re: /трансформ/i, what: "«трансформация»", unlessSaid: true },
+  { re: /гармони/i, what: "«гармония»", unlessSaid: true },
+  { re: /истинн/i, what: "«истинный»", unlessSaid: true },
+  { re: /глубинн/i, what: "«глубинный»", unlessSaid: true },
+  { re: /стоит отметить|важно понимать|давайте разбер/i, what: "лекторский оборот", unlessSaid: true },
+  { re: /(?<![а-яё])является|(?<![а-яё])данн(ый|ая|ое|ые) /i, what: "канцелярит", unlessSaid: true },
+  { re: /это не про [^.!?\n]{1,40}[,.]\s*(а|это) про/i, what: "приём «это не про X, это про Y»" }
+];
+var plain = (s) => s.toLowerCase().replace(/ё/g, "е");
+function aiTells(posts, transcript = "") {
+  const said = plain(transcript);
+  const found = [];
+  posts.forEach((p, i) => {
+    const text2 = plain(p);
+    for (const t of TELLS) {
+      if (!t.re.test(text2)) continue;
+      if (t.unlessSaid && t.re.test(said)) continue;
+      found.push(`пост ${i + 1}: ${t.what}`);
+    }
+  });
+  const last = plain(posts.at(-1) ?? "").trim();
+  const lastSentence = last.split(/(?<=[.!?])\s+/).at(-1) ?? "";
+  if (/^(попробуйте|просто попробуйте|подумайте|задумайтесь|позвольте|начните|остановитесь)/.test(lastSentence) && !said.includes(lastSentence.split(/\s+/).slice(0, 3).join(" "))) {
+    found.push("последний пост кончается советом, которого нет в голосовом");
+  }
+  return [...new Set(found)].join("; ");
+}
+function noDashes(s) {
+  return s.replace(/(\d)\s*[—–]\s*(\d)/g, "$1-$2").replace(/^[ \t]*[—–][ \t]*/gm, "").replace(/([,;:.!?…»)])[ \t]*[—–][ \t]*/g, "$1 ").replace(/[ \t]*[—–][ \t]*/g, ", ").replace(/,\s*,/g, ",").replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
+}
+
 // src/prompt.ts
 var MAX_CHARS = 480;
 var MIN_PARTS = 2;
@@ -262,7 +342,7 @@ var MAX_PARTS = 4;
 var WRITER_SYSTEM = `
 Ты помогаешь Анастасии Петровой, автору канала «Энергия и состояние» о
 состоянии, энергии и осознанности. Тебе дают расшифровку её голосового
-сообщения из Telegram-канала. Твоя задача — решить, есть ли в нём законченная
+сообщения из Telegram-канала. Твоя задача: решить, есть ли в нём законченная
 мысль, и если есть, сделать из неё цепочку постов для Threads.
 
 ШАГ 1. ПОДХОДИТ ЛИ ГОЛОСОВОЕ
@@ -276,46 +356,67 @@ var WRITER_SYSTEM = `
 - ответ конкретному человеку, который без его вопроса не понять;
 - мысль оборвана или не доведена до конца;
 - голосовое почти целиком состоит из пересказа чужих слов.
-Если сомневаешься — не подходит. Пропустить хороший пост не страшно, выпустить
-слабый от её имени — плохо.
+Если сомневаешься, значит не подходит. Пропустить хороший пост не страшно,
+выпустить слабый от её имени плохо.
 
 ШАГ 2. ЦЕПОЧКА (только если подходит)
-Цепочка из ${MIN_PARTS}–${MAX_PARTS} постов. Каждый пост — не длиннее ${MAX_CHARS} знаков
+Цепочка из ${MIN_PARTS}-${MAX_PARTS} постов. Каждый пост не длиннее ${MAX_CHARS} знаков
 с пробелами, и каждый можно прочитать сам по себе.
-- Первый пост — крючок: самая сильная её фраза или вопрос из этого голосового,
-  после которого хочется читать дальше. Не пересказ, а суть.
-- Дальше — развитие мысли в её порядке.
-- Последний — её вывод или практический шаг, если он у неё был. Не придумывай
+- Первый пост: крючок. Самая сильная её фраза или вопрос из этого голосового,
+  после которого хочется читать дальше. Её фраза, а не пересказ.
+- Дальше развитие мысли в её порядке.
+- Последний: её вывод или практический шаг, если он у неё был. Не придумывай
   вывод, если его не было.
 - Короткие абзацы, пустая строка между ними.
 
-ГОЛОС — ЭТО ГЛАВНОЕ
-Пиши её словами и оборотами, от первого лица, так, как она говорит. Сохраняй
-её обращения к читателю («ребят», на «вы») и её прямоту. Убирай только
-слова-паразиты, повторы, оговорки и то, что живо только в устной речи.
-Нельзя:
+${STYLE_RULES}
+
+ЕЩЁ НЕЛЬЗЯ:
 - добавлять мысли, примеры, факты, цифры, цитаты, которых нет в голосовом;
-- делать текст пафосным, эзотерическим или «продающим»;
+- делать текст «продающим»;
 - морализировать от себя;
 - упоминать голосовое, канал, эфир, Telegram, «сегодня поговорим»;
 - хэштеги, эмодзи, ссылки, призывы подписаться;
-- медицинские и психотерапевтические советы и обещания результата — если такой
+- медицинские и психотерапевтические советы и обещания результата. Если такой
   кусок в голосовом есть, просто не бери его.
 
-Вместе с расшифровкой тебе могут дать ПОДПИСЬ — то, что она сама написала
+Вместе с расшифровкой тебе могут дать ПОДПИСЬ: то, что она сама написала
 под голосовым. Обычно это тема в одну строку, её собственными словами. Если
-подпись — про мысль, а не анонс, её можно взять в первый пост как крючок.
-Ещё может быть КОНТЕКСТ — вопрос, на который она отвечает, или пост, вышедший
+подпись про мысль, а не анонс, её можно взять в первый пост как крючок.
+Ещё может быть КОНТЕКСТ: вопрос, на который она отвечает, или пост, вышедший
 прямо перед голосовым. Он нужен только чтобы понять, о чём речь, и может быть
 вообще не связан с голосовым. Контекст в пост не переноси и не цитируй.
 
-ОТВЕТ — СТРОГО JSON:
+ОТВЕТ СТРОГО JSON:
 {"suitable": true|false,
  "reason": "одна короткая фраза, почему подходит или нет",
- "title": "тема в 2–5 словах",
+ "title": "тема в 2-5 словах",
  "posts": ["первый пост", "второй пост"]}
-Если suitable = false, posts — пустой список.
+Если suitable = false, posts пустой список.
 `.trim();
+var POLISH_SYSTEM = `
+Ты редактор Анастасии Петровой. Тебе дают расшифровку её голосового и цепочку
+постов для Threads, которую из него раньше сделала нейросеть. В цепочке есть
+приметы текста от нейросети. Приведи её к живому голосу Анастасии.
+
+Это минимальная правка, а не новый текст:
+- мысль и порядок те же;
+- если одна и та же мысль повторяется несколько раз, оставь один раз;
+- где нейросеть заменила её слова своими, верни её слова из расшифровки;
+- фразы, которых нет в расшифровке, убери (особенно концовки-советы и мораль);
+- ничего нового не добавляй;
+- в цепочке ${MIN_PARTS}-${MAX_PARTS} поста, каждый не длиннее ${MAX_CHARS} знаков с пробелами;
+- короткие абзацы, пустая строка между ними.
+
+${STYLE_RULES}
+
+ОТВЕТ СТРОГО JSON:
+{"posts": ["первый пост", "второй пост"]}
+`.trim();
+function polishUser(transcript, parts) {
+  return ["РАСШИФРОВКА:", transcript, "", "ЦЕПОЧКА СЕЙЧАС:", ...parts.map((p, i) => `--- ${i + 1} ---
+${p}`)].join("\n");
+}
 function writerUser(input, previous) {
   const lines = [`Дата голосового: ${input.date.slice(0, 10)}`];
   if (input.caption) lines.push(`Подпись (её слова): ${input.caption}`);
@@ -324,11 +425,11 @@ function writerUser(input, previous) {
   if (previous?.length) {
     lines.push(
       "",
-      "ПРОШЛАЯ ВЕРСИЯ ЦЕПОЧКИ — Анастасия попросила переписать её:",
+      "ПРОШЛАЯ ВЕРСИЯ ЦЕПОЧКИ. Анастасия попросила переписать её:",
       ...previous.map((p, i) => `--- ${i + 1} ---
 ${p}`),
       "",
-      "Сделай заметно по-другому: другой крючок в первом посте, другие акценты. Всё так же только её словами и только из этого голосового. Голосовое уже признано подходящим, поэтому suitable = true."
+      "Сделай заметно по-другому: другой крючок в первом посте, другие акценты. Всё так же только её словами и только из этого голосового, по тем же правилам голоса. Голосовое уже признано подходящим, поэтому suitable = true."
     );
   }
   return lines.join("\n");
@@ -403,22 +504,45 @@ async function write(cfg, input, previous) {
     { role: "user", content: writerUser(input, previous) }
   ];
   const raw = await ask(cfg, messages);
-  let draft = parse(raw);
+  const draft = parse(raw);
   if (previous?.length) draft.suitable = true;
   if (!draft.suitable) return { ...draft, posts: [] };
-  const issue = problems(draft.posts);
+  return { ...draft, posts: await finish(cfg, messages, raw, draft.posts, input.transcript) };
+}
+async function polish(cfg, transcript, parts) {
+  const messages = [
+    { role: "system", content: POLISH_SYSTEM },
+    { role: "user", content: polishUser(transcript, parts) }
+  ];
+  const raw = await ask(cfg, messages);
+  const posts = parse(raw).posts;
+  if (!posts.length) throw new Error("Редактура вернула пустую цепочку");
+  return finish(cfg, messages, raw, posts, transcript);
+}
+async function finish(cfg, messages, raw, posts, transcript) {
+  const history = [...messages, { role: "assistant", content: raw }];
+  const tells = aiTells(posts, transcript);
+  if (tells) {
+    const request = { role: "user", content: `Это выдаёт текст нейросети, убери: ${tells}. Где можно, верни её слова из расшифровки. Ничего не добавляй. Ответ: тот же JSON.` };
+    const again = await ask(cfg, [...history, request]);
+    const fixed = parse(again).posts;
+    if (fixed.length) {
+      posts = fixed;
+      history.push(request, { role: "assistant", content: again });
+    }
+  }
+  const issue = problems(posts);
   if (issue) {
     const again = await ask(cfg, [
-      ...messages,
-      { role: "assistant", content: raw },
-      { role: "user", content: `Исправь: ${issue}. Смысл и слова не меняй, только раздели или сократи. Ответ — тот же JSON.` }
+      ...history,
+      { role: "user", content: `Исправь: ${issue}. Смысл и слова не меняй, только раздели или сократи. Ответ: тот же JSON.` }
     ]);
-    const fixed = parse(again);
-    if (fixed.posts.length) draft = { ...draft, posts: fixed.posts };
+    const fixed = parse(again).posts;
+    if (fixed.length) posts = fixed;
   }
-  draft.posts = fitParts(draft.posts);
-  if (problems(draft.posts)) throw new Error("Не получилось уложить цепочку в правила Threads: " + problems(draft.posts));
-  return draft;
+  posts = fitParts(posts.map(noDashes)).filter(Boolean);
+  if (problems(posts)) throw new Error("Не получилось уложить цепочку в правила Threads: " + problems(posts));
+  return posts;
 }
 function fitParts(posts) {
   const out = [];
@@ -758,6 +882,7 @@ async function processBatch(db, cfg) {
         row.id,
         draft.suitable ? { status: "queued", reason: draft.reason, title: draft.title, parts: draft.posts, version: 1, error: null } : { status: "skipped", reason: draft.reason || "нет законченной мысли", title: draft.title, error: null }
       );
+      if (draft.suitable) await setState(db, styleKey(row.id), STYLE_VERSION);
     } catch (e) {
       if (e instanceof SetupError) throw e;
       const tries = row.tries + 1;
@@ -779,9 +904,24 @@ async function ensurePreview(db, cfg, now) {
     return;
   }
   const day = slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
-  await sendPreview(db, cfg, next, day, now);
+  await sendPreview(db, cfg, await freshen(db, cfg, next), day, now);
   await setState(db, "next_id", next.id);
   await setState(db, "next_day", day);
+}
+var styleKey = (id) => `style:${id}`;
+async function freshen(db, cfg, post) {
+  if (Number(await getState(db, styleKey(post.id))) >= STYLE_VERSION) return post;
+  let parts = post.parts.map(noDashes);
+  if (post.transcript) {
+    try {
+      parts = await polish(cfg, post.transcript, post.parts);
+    } catch (e) {
+      console.error("polish", e instanceof Error ? e.message : e);
+    }
+  }
+  await updatePost(db, post.id, { parts });
+  await setState(db, styleKey(post.id), STYLE_VERSION);
+  return { ...post, parts };
 }
 async function sendPreview(db, cfg, post, day, now) {
   const n = post.parts.length;
@@ -824,7 +964,7 @@ async function maybePublish(db, cfg, now) {
     const out = await publishChain(
       cfg,
       token,
-      post.parts,
+      post.parts.map(noDashes),
       post.threads_ids,
       (ids) => updatePost(db, post.id, { threads_ids: ids, status: "publishing" })
     );
@@ -865,6 +1005,7 @@ async function rewrite(db, cfg, postId, version, now) {
   const updated = { ...post, parts: draft.posts, title: draft.title || post.title, version: post.version + 1 };
   await updatePost(db, post.id, { parts: updated.parts, title: updated.title, version: updated.version });
   await setState(db, "rewrite_pending", null);
+  await setState(db, styleKey(post.id), STYLE_VERSION);
   const isNext = Number(await getState(db, "next_id")) === post.id;
   const day = isNext && await getState(db, "next_day") || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
   await sendPreview(db, cfg, updated, day, now);
@@ -1041,7 +1182,7 @@ async function correctPiece(cfg, db, chat, replyTo, text2) {
   if (!post || post.version !== ref.version || post.status !== "queued") {
     return send(cfg, chat, "Это старая версия поста. Ответь на кусочек из последнего превью.");
   }
-  const clean = text2.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  const clean = noDashes(text2.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim());
   if (clean.length > MAX_CHARS) {
     return send(cfg, chat, `Получилось ${clean.length} знаков, а в один пост Threads влезает до ${MAX_CHARS}. Сократи, пожалуйста, и пришли ещё раз.`);
   }

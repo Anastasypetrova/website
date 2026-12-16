@@ -13,7 +13,8 @@ await build({
       export * as openai from './src/openai.ts';
       export * as channel from './src/channel.ts';
       export * as env from './src/env.ts';
-      export * as bot from './src/bot.ts';`,
+      export * as bot from './src/bot.ts';
+      export * as style from './src/style.ts';`,
     resolveDir: here,
     loader: 'ts',
   },
@@ -161,6 +162,10 @@ globalThis.fetch = async (input, init = {}) => {
 
 /** Splits the transcript into two pieces; says "no" to announcements. */
 function defaultWriter(user) {
+  if (user.includes('ЦЕПОЧКА СЕЙЧАС:')) {
+    const parts = user.split('ЦЕПОЧКА СЕЙЧАС:\n')[1].split(/--- \d+ ---\n/).map((p) => p.trim()).filter(Boolean);
+    return { posts: parts.map((p) => p.replace(/ — /g, '. ') + ' (правка)') };
+  }
   const transcript = user.split('РАСШИФРОВКА:\n')[1].split('\n\nПРОШЛАЯ ВЕРСИЯ')[0];
   if (transcript.startsWith('АНОНС')) return { suitable: false, reason: 'анонс эфира', title: '', posts: [] };
   const sentences = transcript.split(/(?<=\.)\s+/);
@@ -536,6 +541,80 @@ console.log('Безопасность по умолчанию');
   await Promise.all([run(msk('2026-12-11', '10:00')), run(msk('2026-12-11', '10:00'))]);
   assert.equal(calls.transcribe.length, 4);
   ok('два прогона одновременно не делают работу дважды');
+}
+
+console.log('Голос без примет нейросети');
+{
+  const { noDashes, aiTells, STYLE_VERSION } = mod.style;
+  assert.equal(noDashes('Тревога — это ум.'), 'Тревога, это ум.');
+  assert.equal(noDashes('Так, — сказала она.'), 'Так, сказала она.');
+  assert.equal(noDashes('— Привет.\n— Пока.'), 'Привет.\nПока.');
+  assert.equal(noDashes('Медитировать 100–500 лет'), 'Медитировать 100-500 лет');
+  assert.equal(noDashes('Без тире тут ничего не меняется - даже дефис.'), 'Без тире тут ничего не меняется - даже дефис.');
+  ok('длинное и среднее тире не проходят ни в каком виде, дефис остаётся');
+
+  assert.ok(aiTells(['Ум — это не враг.', 'Всё.']).includes('пост 1: длинное тире'));
+  assert.ok(aiTells(['Вы по-настоящему здесь.', 'Да.'], 'ну просто будьте здесь').includes('по-настоящему'));
+  assert.equal(aiTells(['Вы по-настоящему здесь.', 'Да.'], 'будьте здесь по-настоящему, ребят'), '');
+  assert.ok(aiTells(['Ум шумит.', 'Попробуйте посмотреть на это иначе.'], 'ум шумит и всё').includes('советом'));
+  assert.equal(aiTells(['Смотрите. Ум шумит.', 'Понимаете, так можно.'], 'смотрите ум шумит понимаете так можно'), '');
+  ok('приметы нейросети находятся, а её собственные слова из голосового не считаются приметой');
+
+  // A fresh chain with tells: the model is asked once to clean it, then the guard.
+  env = makeEnv();
+  channel.length = 0;
+  channel.push({ id: 31, date: '2025-01-05T10:00:00+00:00', voice: 70 });
+  transcripts[31] = 'Ребят, смотрите. Ум шумит, а вы здесь. Ум шумит, а вы всё равно здесь. Понимаете, так можно.';
+  let attempt = 0;
+  writer = (user, messages) => {
+    attempt++;
+    if (attempt === 1) return { suitable: true, reason: 'да', title: 'Ум', posts: ['Ум шумит — словно радио.', 'Попробуйте посмотреть на это под другим углом.'] };
+    return { suitable: true, reason: 'да', title: 'Ум', posts: ['Ребят, смотрите. Ум шумит — а вы здесь.', 'Понимаете, так можно.'] };
+  };
+  reset();
+  await run(msk('2026-12-15', '10:00'));
+  writer = null;
+  assert.equal(calls.write.length, 2);
+  const fix = calls.write[1].messages.at(-1).content;
+  assert.ok(fix.startsWith('Это выдаёт текст нейросети') && fix.includes('длинное тире') && fix.includes('словно') && fix.includes('под другим углом'), fix);
+  assert.ok(calls.write[0].messages[0].content.includes('ПРИМЕТЫ ТЕКСТА ОТ НЕЙРОСЕТИ'));
+  assert.ok(!/[—–]/.test(calls.write[0].messages[0].content), 'в правилах для модели самих тире быть не должно');
+  assert.deepEqual(JSON.parse(row(env.DB, 31).parts), ['Ребят, смотрите. Ум шумит, а вы здесь.', 'Понимаете, так можно.']);
+  assert.equal(state(env.DB, 'style:31'), String(STYLE_VERSION));
+  const pieces31 = sent().filter((m) => /<b>\d\/\d<\/b>/.test(m.body.text)).map((m) => m.body.text.replace(/<i>Поправить кусочек.*$/s, ''));
+  assert.equal(pieces31.length, 2);
+  assert.ok(pieces31.every((t) => !/[—–]/.test(t)), pieces31.join('\n'));
+  ok('новая цепочка с приметами отправляется на одну доработку; тире до превью не доходят');
+
+  // A chain written under the old rules is edited once, right before she sees it.
+  env = makeEnv();
+  channel.length = 0;
+  await run(msk('2026-12-15', '09:00')); // empty channel: just creates the tables
+  env.DB.sql.prepare(`INSERT INTO posts (id, posted_at, seconds, status, transcript, title, parts, version)
+    VALUES (41, '2025-01-06T10:00:00+00:00', 80, 'queued', 'Тревога это ум. Вернитесь в тело, ребят.', 'Тревога', ?, 1)`)
+    .run(JSON.stringify(['Тревога — это ум.', 'Вернитесь в тело.']));
+  reset();
+  await run(msk('2026-12-15', '10:00'));
+  const polished = JSON.parse(row(env.DB, 41).parts);
+  assert.deepEqual(polished, ['Тревога. это ум. (правка)', 'Вернитесь в тело. (правка)']);
+  assert.ok(calls.write[0].messages[0].content.startsWith('Ты редактор Анастасии'));
+  assert.ok(sent().some((m) => m.body.text.includes('(правка)')));
+  assert.equal(state(env.DB, 'style:41'), String(STYLE_VERSION));
+  reset();
+  await say('/next');
+  assert.equal(calls.write.length, 0);
+  ok('цепочка из старой очереди дочищается один раз, перед тем как ты её увидишь');
+
+  // What she types by hand and what goes out are both without dashes.
+  reset();
+  await say('Тревога — это просто ум.', OWNER, msgId);
+  assert.deepEqual(JSON.parse(row(env.DB, 41).parts)[1], 'Тревога, это просто ум.');
+  env.DB.sql.prepare('UPDATE posts SET parts = ? WHERE id = 41').run(JSON.stringify(['Раз — два.', 'Три.']));
+  reset();
+  await run(msk('2026-12-15', '19:00'));
+  const outTexts = calls.threads.filter((c) => c.path === '/v1.0/777/threads').map((c) => c.text);
+  assert.deepEqual(outTexts, ['Раз, два.', 'Три.']);
+  ok('и в ручной правке, и в самой публикации тире не проходят');
 }
 
 console.log('Файл для вставки в Cloudflare');

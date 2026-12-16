@@ -17,7 +17,8 @@ import {
   releaseLock, rememberPreview, setState, updatePost, type Post, type Status,
 } from './db';
 import { fetchAfter, fetchPost, isOwnSource, type ChannelPost } from './channel';
-import { SetupError, transcribe, write } from './openai';
+import { SetupError, polish, transcribe, write } from './openai';
+import { STYLE_VERSION, noDashes } from './style';
 import { currentToken, keepTokenAlive, publishChain, tokenAtRisk } from './threads';
 import { dropButtons, esc, send, type Button } from './telegram';
 import { addDays, humanDay, local, ruDate, slotDay } from './time';
@@ -142,6 +143,7 @@ export async function processBatch(db: D1Database, cfg: Config): Promise<void> {
           ? { status: 'queued', reason: draft.reason, title: draft.title, parts: draft.posts, version: 1, error: null }
           : { status: 'skipped', reason: draft.reason || 'нет законченной мысли', title: draft.title, error: null },
       );
+      if (draft.suitable) await setState(db, styleKey(row.id), STYLE_VERSION);
     } catch (e) {
       // Wrong key or model: every message would fail the same way. Stop here,
       // charge nobody a try, and let the alert say what to fix.
@@ -169,9 +171,31 @@ export async function ensurePreview(db: D1Database, cfg: Config, now: Date): Pro
   }
   const day = slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, 'last_day'));
   // Shown first, scheduled second: a post she never saw must not go out.
-  await sendPreview(db, cfg, next, day, now);
+  await sendPreview(db, cfg, await freshen(db, cfg, next), day, now);
   await setState(db, 'next_id', next.id);
   await setState(db, 'next_day', day);
+}
+
+const styleKey = (id: number) => `style:${id}`;
+
+/**
+ * A chain written before the current style rules gets one editing pass right
+ * before she sees it: one model call a day instead of redoing the whole queue
+ * at once. If the pass fails, the chain still goes out, only without dashes.
+ */
+async function freshen(db: D1Database, cfg: Config, post: Post): Promise<Post> {
+  if (Number(await getState(db, styleKey(post.id))) >= STYLE_VERSION) return post;
+  let parts = post.parts.map(noDashes);
+  if (post.transcript) {
+    try {
+      parts = await polish(cfg, post.transcript, post.parts);
+    } catch (e) {
+      console.error('polish', e instanceof Error ? e.message : e);
+    }
+  }
+  await updatePost(db, post.id, { parts });
+  await setState(db, styleKey(post.id), STYLE_VERSION);
+  return { ...post, parts };
 }
 
 export async function sendPreview(db: D1Database, cfg: Config, post: Post, day: string, now: Date): Promise<void> {
@@ -218,7 +242,8 @@ export async function maybePublish(db: D1Database, cfg: Config, now: Date): Prom
 
   try {
     const token = await currentToken(db, cfg);
-    const out = await publishChain(cfg, token, post.parts, post.threads_ids, (ids) =>
+    // The dash guard once more: a piece she corrected by hand goes out clean too.
+    const out = await publishChain(cfg, token, post.parts.map(noDashes), post.threads_ids, (ids) =>
       updatePost(db, post.id, { threads_ids: ids, status: 'publishing' }),
     );
     await updatePost(db, post.id, {
@@ -262,6 +287,7 @@ export async function rewrite(db: D1Database, cfg: Config, postId: number, versi
   const updated: Post = { ...post, parts: draft.posts, title: draft.title || post.title, version: post.version + 1 };
   await updatePost(db, post.id, { parts: updated.parts, title: updated.title, version: updated.version });
   await setState(db, 'rewrite_pending', null);
+  await setState(db, styleKey(post.id), STYLE_VERSION);
   const isNext = Number(await getState(db, 'next_id')) === post.id;
   const day = (isNext && (await getState(db, 'next_day'))) || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, 'last_day'));
   await sendPreview(db, cfg, updated, day, now);

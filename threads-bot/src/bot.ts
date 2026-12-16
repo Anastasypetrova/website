@@ -7,6 +7,7 @@ import { config, derivedKey, type Config, type Env } from './env';
 import { ensureSchema, findPreview, getPost, getState, setState, updatePost } from './db';
 import { ensurePreview, rewrite, sendPreview, statusText } from './flow';
 import { MAX_CHARS } from './prompt';
+import { noDashes } from './style';
 import { answerButton, dropButtons, esc, send } from './telegram';
 import { humanDay, local, slotDay } from './time';
 
@@ -151,7 +152,7 @@ async function correctPiece(cfg: Config, db: D1Database, chat: string, replyTo: 
   if (!post || post.version !== ref.version || post.status !== 'queued') {
     return send(cfg, chat, 'Это старая версия поста. Ответь на кусочек из последнего превью.');
   }
-  const clean = text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const clean = noDashes(text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim());
   if (clean.length > MAX_CHARS) {
     return send(cfg, chat, `Получилось ${clean.length} знаков, а в один пост Threads влезает до ${MAX_CHARS}. Сократи, пожалуйста, и пришли ещё раз.`);
   }
