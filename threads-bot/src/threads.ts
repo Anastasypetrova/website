@@ -19,7 +19,13 @@ export class ThreadsError extends Error {}
 
 type Json = Record<string, unknown>;
 
-async function call(url: string, init?: RequestInit): Promise<Json> {
+/**
+ * Meta's short messages ("API access blocked") mean different things in
+ * different places, so an error says which step failed and carries Meta's own
+ * code, subcode, explanation and trace id: together they identify the cause,
+ * and Meta's support asks for the trace id.
+ */
+async function call(url: string, init?: RequestInit, step = ''): Promise<Json> {
   const res = await fetch(url, init);
   const text = await res.text();
   let data: Json = {};
@@ -29,8 +35,18 @@ async function call(url: string, init?: RequestInit): Promise<Json> {
     /* keep the raw text for the error below */
   }
   if (!res.ok || data.error) {
-    const err = (data.error as Json | undefined)?.message ?? text.slice(0, 300);
-    throw new ThreadsError(`Threads ${res.status}: ${err}`);
+    const err = (data.error as Json | undefined) ?? {};
+    const message = String(err.message ?? text.slice(0, 300));
+    const human = [err.error_user_title, err.error_user_msg].filter(Boolean).join(': ');
+    const meta = [
+      err.code != null && `code ${err.code}`,
+      err.error_subcode != null && `subcode ${err.error_subcode}`,
+      err.type && `type ${err.type}`,
+      err.fbtrace_id && `fbtrace_id ${err.fbtrace_id}`,
+    ].filter(Boolean).join(', ');
+    throw new ThreadsError(
+      `Threads ${res.status}${step ? ` (${step})` : ''}: ${message}${human ? ` — ${human}` : ''}${meta ? ` [${meta}]` : ''}`,
+    );
   }
   return data;
 }
@@ -127,7 +143,7 @@ export async function tokenAtRisk(db: D1Database, now: Date): Promise<boolean> {
 // ---- publishing ----
 
 export async function me(cfg: Config, token: string): Promise<{ id: string; username: string }> {
-  const data = await call(`${cfg.threadsApi}/v1.0/me?` + new URLSearchParams({ fields: 'id,username', access_token: token }));
+  const data = await call(`${cfg.threadsApi}/v1.0/me?` + new URLSearchParams({ fields: 'id,username', access_token: token }), undefined, 'чтение профиля');
   return { id: String(data.id), username: String(data.username ?? '') };
 }
 
@@ -147,6 +163,21 @@ async function waitReady(cfg: Config, token: string, container: string, pauseMs:
     if (status === 'FINISHED' || status === 'PUBLISHED') return;
     await sleep(pauseMs);
   }
+}
+
+/**
+ * Asks whether this token may publish, without publishing anything: the
+ * publishing quota is only readable with the publishing permission.
+ */
+export async function publishingQuota(cfg: Config, token: string, userId: string): Promise<{ used: number; total: number }> {
+  const data = await call(
+    `${cfg.threadsApi}/v1.0/${userId}/threads_publishing_limit?` + new URLSearchParams({ fields: 'quota_usage,config', access_token: token }),
+    undefined,
+    'проверка права публиковать',
+  );
+  const first = (Array.isArray(data.data) ? data.data[0] : data) as Json;
+  const config = (first?.config ?? {}) as Json;
+  return { used: Number(first?.quota_usage ?? 0), total: Number(config.quota_total ?? 250) };
 }
 
 export interface ChainProgress {
@@ -172,11 +203,12 @@ export async function publishChain(
   for (let i = ids.length; i < parts.length; i++) {
     const fields: Record<string, string> = { media_type: 'TEXT', text: parts[i], access_token: token };
     if (i > 0) fields.reply_to_id = ids[i - 1];
-    const container = await call(`${cfg.threadsApi}/v1.0/${user.id}/threads`, form(fields));
+    const container = await call(`${cfg.threadsApi}/v1.0/${user.id}/threads`, form(fields), `создание поста ${i + 1}/${parts.length}`);
     await waitReady(cfg, token, String(container.id), pauseMs);
     const published = await call(
       `${cfg.threadsApi}/v1.0/${user.id}/threads_publish`,
       form({ creation_id: String(container.id), access_token: token }),
+      `публикация поста ${i + 1}/${parts.length}`,
     );
     ids.push(String(published.id));
     await onPiece(ids);

@@ -1,5 +1,5 @@
 // src/env.ts
-var VERSION = "2026-12-11";
+var VERSION = "2026-12-17";
 var DEFAULTS = {
   CHANNEL: "into_samadhi",
   PUBLISH_TIME: "19:00",
@@ -453,7 +453,7 @@ async function listModels(cfg) {
 // src/threads.ts
 var ThreadsError = class extends Error {
 };
-async function call(url, init) {
+async function call(url, init, step2 = "") {
   const res = await fetch(url, init);
   const text2 = await res.text();
   let data = {};
@@ -462,8 +462,18 @@ async function call(url, init) {
   } catch {
   }
   if (!res.ok || data.error) {
-    const err = data.error?.message ?? text2.slice(0, 300);
-    throw new ThreadsError(`Threads ${res.status}: ${err}`);
+    const err = data.error ?? {};
+    const message = String(err.message ?? text2.slice(0, 300));
+    const human = [err.error_user_title, err.error_user_msg].filter(Boolean).join(": ");
+    const meta = [
+      err.code != null && `code ${err.code}`,
+      err.error_subcode != null && `subcode ${err.error_subcode}`,
+      err.type && `type ${err.type}`,
+      err.fbtrace_id && `fbtrace_id ${err.fbtrace_id}`
+    ].filter(Boolean).join(", ");
+    throw new ThreadsError(
+      `Threads ${res.status}${step2 ? ` (${step2})` : ""}: ${message}${human ? ` — ${human}` : ""}${meta ? ` [${meta}]` : ""}`
+    );
   }
   return data;
 }
@@ -536,7 +546,7 @@ async function tokenAtRisk(db, now) {
   return !!adopted && now.getTime() - Date.parse(adopted) > 2 * DAY_MS;
 }
 async function me(cfg, token) {
-  const data = await call(`${cfg.threadsApi}/v1.0/me?` + new URLSearchParams({ fields: "id,username", access_token: token }));
+  const data = await call(`${cfg.threadsApi}/v1.0/me?` + new URLSearchParams({ fields: "id,username", access_token: token }), void 0, "чтение профиля");
   return { id: String(data.id), username: String(data.username ?? "") };
 }
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -554,17 +564,28 @@ async function waitReady(cfg, token, container, pauseMs) {
     await sleep(pauseMs);
   }
 }
+async function publishingQuota(cfg, token, userId) {
+  const data = await call(
+    `${cfg.threadsApi}/v1.0/${userId}/threads_publishing_limit?` + new URLSearchParams({ fields: "quota_usage,config", access_token: token }),
+    void 0,
+    "проверка права публиковать"
+  );
+  const first = Array.isArray(data.data) ? data.data[0] : data;
+  const config2 = first?.config ?? {};
+  return { used: Number(first?.quota_usage ?? 0), total: Number(config2.quota_total ?? 250) };
+}
 async function publishChain(cfg, token, parts, done, onPiece, pauseMs = 2e3) {
   const user = await me(cfg, token);
   const ids = [...done];
   for (let i = ids.length; i < parts.length; i++) {
     const fields = { media_type: "TEXT", text: parts[i], access_token: token };
     if (i > 0) fields.reply_to_id = ids[i - 1];
-    const container = await call(`${cfg.threadsApi}/v1.0/${user.id}/threads`, form(fields));
+    const container = await call(`${cfg.threadsApi}/v1.0/${user.id}/threads`, form(fields), `создание поста ${i + 1}/${parts.length}`);
     await waitReady(cfg, token, String(container.id), pauseMs);
     const published = await call(
       `${cfg.threadsApi}/v1.0/${user.id}/threads_publish`,
-      form({ creation_id: String(container.id), access_token: token })
+      form({ creation_id: String(container.id), access_token: token }),
+      `публикация поста ${i + 1}/${parts.length}`
     );
     ids.push(String(published.id));
     await onPiece(ids);
@@ -1240,6 +1261,12 @@ async function setup(env, origin) {
       const token = env.DB ? await currentToken(env.DB, cfg) : cfg.threadsToken;
       const user = await me(cfg, token);
       line(true, `Threads: аккаунт @${user.username}`);
+      try {
+        const quota = await publishingQuota(cfg, token, user.id);
+        line(true, `Threads: публиковать можно (за сутки использовано ${quota.used} из ${quota.total})`);
+      } catch (e) {
+        line(false, `Threads не даёт публиковать. ${e.message}`);
+      }
     } catch (e) {
       line(false, `Threads: ${e.message}`);
     }

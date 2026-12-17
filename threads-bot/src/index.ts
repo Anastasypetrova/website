@@ -13,7 +13,7 @@ import { ensureSchema, listPosts, setState, type Status } from './db';
 import { handleUpdate } from './bot';
 import { tick } from './flow';
 import { listModels } from './openai';
-import { currentToken, me } from './threads';
+import { currentToken, me, publishingQuota } from './threads';
 import { tg } from './telegram';
 import { fetchAfter } from './channel';
 import { bankPage } from './page';
@@ -147,6 +147,12 @@ async function setup(env: Env, origin: string): Promise<string> {
       const token = env.DB ? await currentToken(env.DB, cfg) : cfg.threadsToken;
       const user = await me(cfg, token);
       line(true, `Threads: аккаунт @${user.username}`);
+      try {
+        const quota = await publishingQuota(cfg, token, user.id);
+        line(true, `Threads: публиковать можно (за сутки использовано ${quota.used} из ${quota.total})`);
+      } catch (e) {
+        line(false, `Threads не даёт публиковать. ${(e as Error).message}`);
+      }
     } catch (e) {
       line(false, `Threads: ${(e as Error).message}`);
     }

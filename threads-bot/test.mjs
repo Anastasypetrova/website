@@ -87,6 +87,8 @@ let openaiDown = false;
 let threadsFailPublishAt = 0; // fail the Nth threads_publish call from now
 let writer = null; // optional override: (userText, messages) => object
 let threadsPublishes = 0;
+let threadsBlocked = false; // Meta's "API access blocked" on everything that publishes
+const BLOCKED = { error: { message: 'API access blocked.', type: 'OAuthException', code: 200, fbtrace_id: 'AbC123' } };
 let containers = 0;
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
@@ -145,7 +147,10 @@ globalThis.fetch = async (input, init = {}) => {
     if (url.pathname === '/refresh_access_token') return json({ access_token: 'refreshed-1', token_type: 'bearer', expires_in: 5184000 });
     if (url.pathname === '/access_token') return json({ access_token: 'long-1', token_type: 'bearer', expires_in: 5184000 });
     if (url.pathname === '/v1.0/me') return json({ id: '777', username: 'anastasy' });
-    if (url.pathname === '/v1.0/777/threads') return json({ id: 'c' + ++containers });
+    if (url.pathname === '/v1.0/777/threads_publishing_limit') {
+      return threadsBlocked ? json(BLOCKED, 400) : json({ data: [{ quota_usage: 1, config: { quota_total: 250, quota_duration: 86400 } }] });
+    }
+    if (url.pathname === '/v1.0/777/threads') return threadsBlocked ? json(BLOCKED, 400) : json({ id: 'c' + ++containers });
     if (url.pathname === '/v1.0/777/threads_publish') {
       threadsPublishes++;
       if (threadsFailPublishAt && threadsPublishes === threadsFailPublishAt) {
@@ -255,7 +260,15 @@ console.log('Страницы воркера');
   assert.equal(hook.body.secret_token, webhookKey);
   assert.ok(!setup.includes('❌'), setup);
   assert.ok(setup.includes('@samadhi_threads_bot') && setup.includes('@anastasy'));
-  ok('/setup подключает бота и проверяет все сервисы');
+  assert.ok(setup.includes('публиковать можно (за сутки использовано 1 из 250)'));
+  assert.equal(calls.threads.filter((c) => c.path.endsWith('/threads') || c.path.endsWith('/threads_publish')).length, 0);
+  ok('/setup подключает бота и проверяет все сервисы, ничего не публикуя');
+
+  threadsBlocked = true;
+  const blocked = await (await call('/setup')).text();
+  threadsBlocked = false;
+  assert.ok(blocked.includes('❌ Threads не даёт публиковать. Threads 400 (проверка права публиковать): API access blocked. [code 200, type OAuthException, fbtrace_id AbC123]'), blocked);
+  ok('/setup отдельно проверяет право публиковать и показывает код ошибки Meta');
 
   assert.equal((await call('/bank')).status, 404);
   assert.equal((await call('/bank?key=nope')).status, 404);
@@ -492,6 +505,14 @@ console.log('Сбои');
   assert.ok(calls.write[1].messages.at(-1).content.startsWith('Исправь: пост 1 длиной'));
   assert.deepEqual(JSON.parse(row(env.DB, 20).parts), ['коротко один', 'коротко два', 'коротко три']);
   ok('слишком длинный пост модель исправляет сама');
+
+  // Meta blocking the app: the message says at which step and with which code.
+  reset();
+  threadsBlocked = true;
+  await run(msk('2026-12-14', '19:00'));
+  threadsBlocked = false;
+  assert.ok(lastSent().includes('Threads 400 (создание поста 1/2): API access blocked. [code 200, type OAuthException, fbtrace_id AbC123]'), lastSent());
+  ok('если Meta блокирует, в сообщении видно шаг и код ошибки');
 }
 
 console.log('Страница со всеми постами');
