@@ -1,5 +1,5 @@
 // src/env.ts
-var VERSION = "2026-12-21";
+var VERSION = "2026-12-21.2";
 var DEFAULTS = {
   CHANNEL: "into_samadhi",
   PUBLISH_TIME: "19:00",
@@ -273,9 +273,27 @@ function escapeRe(s) {
 }
 
 // src/style.ts
-var STYLE_VERSION = 3;
+var STYLE_VERSION = 4;
 var STYLE_RULES = `
-ЧИСТАЯ ЧЁТКАЯ МЫСЛЬ. ЭТО ГЛАВНОЕ
+НЕ ИСКАЖАЙ ЕЁ МЫСЛЬ. ЭТО ВАЖНЕЕ ВСЕГО
+Чистота нужна, чтобы её мысль было легче понять. Но мысль должна остаться
+ровно её. Лучше чуть менее гладко, чем красиво, но не то, что она сказала.
+- Каждое утверждение в тексте должно быть в голосовом. Нет в голосовом, нет
+  и в тексте.
+- Не усиливай и не смягчай. «Иногда» не становится «всегда», «может быть» не
+  становится «точно», «мне кажется» не становится «так и есть». И наоборот.
+- Её личный опыт не превращай в правило для всех, а общее в личное.
+- Не меняй, кто что делает, что чему причина, что хорошо и что плохо. Не
+  добавляй «потому что», «поэтому», «значит», если она эту связь не проводила.
+- Оговорку, условие или «но», без которых мысль понимается иначе, оставь.
+- Не подменяй её мысль похожей известной идеей. Что у неё главное, то
+  главное и в тексте.
+- Её вывод передай её выводом. Фразу, в которой она сама сформулировала
+  мысль, бери почти дословно.
+- Если не уверена, что она имела в виду, оставь её формулировку, а не
+  угадывай. Если мысль целиком неясна, голосовое не подходит.
+
+ЧИСТАЯ ЧЁТКАЯ МЫСЛЬ
 Голосовое это живая речь: мысль ходит кругами, повторяется, обрастает
 отступлениями и оговорками. Твоя работа: достать из него одну мысль и
 изложить её чисто и чётко. Так, как Анастасия написала бы сама, если бы села
@@ -391,8 +409,8 @@ var WRITER_SYSTEM = `
 Раздели чистую мысль на ${MIN_PARTS}-${MAX_PARTS} поста. Это та же мысль, ничего нового.
 Каждый пост не длиннее ${MAX_CHARS} знаков с пробелами, и каждый можно прочитать
 сам по себе.
-- Первый пост: крючок. Самое сильное утверждение этой мысли, одна-две фразы,
-  после которых хочется читать дальше.
+- Первый пост: крючок. Самая сильная фраза её мысли, одна-две фразы, после
+  которых хочется читать дальше. Не громче и не категоричнее, чем у неё.
 - Дальше развитие мысли.
 - Последний: её вывод, если он был. Не придумывай вывод, если его не было.
 - Короткие абзацы, пустая строка между ними.
@@ -435,9 +453,48 @@ function writerUser(input, previous) {
       ...previous.map((p, i) => `--- ${i + 1} ---
 ${p}`),
       "",
-      "Сделай заметно по-другому: другой крючок в первом посте, другие акценты, мысль изложена иначе. Смысл тот же, только из этого голосового, по тем же правилам. Голосовое уже признано подходящим, поэтому suitable = true."
+      "Сделай заметно по-другому: другой крючок в первом посте, другие слова и построение фраз. Смысл и главное те же, что в голосовом: ничего не добавляй и не искажай, правила те же. Голосовое уже признано подходящим, поэтому suitable = true."
     );
   }
+  return lines.join("\n");
+}
+var CHECK_SYSTEM = `
+ПРОВЕРКА СМЫСЛА.
+Редактор взял расшифровку голосового Анастасии Петровой и изложил её мысль
+чисто и коротко: чистая мысль и посты для Threads. Тексты выйдут от её имени.
+Найди, где редактор исказил её мысль.
+
+Искажение:
+- в тексте есть утверждение, пример, причина или вывод, которых в голосовом нет;
+- сказано сильнее или слабее, чем у неё: «иногда» стало «всегда», «может быть»
+  стало «точно», «мне кажется» стало «так и есть», или наоборот;
+- её личный опыт подан как правило для всех, или наоборот;
+- поменялось, кто что делает, что чему причина, что хорошо и что плохо;
+- её мысль подменена похожей, но другой, или главное у неё стало второстепенным;
+- её вывод заменён другим;
+- пропущена оговорка, условие или «но», без которых её мысль понимается иначе.
+
+Не искажение, это можно:
+- убраны повторы, отступления, разгон, слова-паразиты, обращения;
+- из нескольких мыслей голосового взята одна;
+- фразы перестроены и сказаны проще, порядок изменён, а смысл тот же;
+- в первом посте взята её тема из подписи под голосовым.
+
+Строго к смыслу, спокойно к словам и стилю. Не придирайся к формулировкам,
+если смысл тот же.
+
+ОТВЕТ СТРОГО JSON:
+{"ok": true|false,
+ "issues": [{"text": "кусок текста редактора", "problem": "что у неё было на самом деле"}]}
+Если искажений нет: ok = true и пустой список.
+`.trim();
+function checkUser(input, thought, posts) {
+  const lines = ["РАСШИФРОВКА ГОЛОСОВОГО:", input.transcript];
+  if (input.caption) lines.push("", `Подпись под голосовым (её слова): ${input.caption}`);
+  if (input.context) lines.push("", `Контекст, только чтобы понять, о чём речь (не её слова): ${input.context}`);
+  lines.push("", "ЧИСТАЯ МЫСЛЬ (текст редактора):", thought);
+  lines.push("", "ПОСТЫ ДЛЯ THREADS (текст редактора):", ...posts.map((p, i) => `--- ${i + 1} ---
+${p}`));
   return lines.join("\n");
 }
 var TRANSCRIBE_HINT = "Анастасия Петрова, канал «Энергия и состояние». Самадхи, осознанность, медитация, практика, состояние, энергия, ум, тело, наблюдатель, проработки.";
@@ -468,14 +525,14 @@ async function transcribe(cfg, audio) {
   const data = await res.json();
   return (data.text ?? "").trim();
 }
-async function ask(cfg, messages) {
+async function ask(cfg, messages, what = "Написание поста") {
   const res = await fetch(`${cfg.openaiApi}/chat/completions`, {
     method: "POST",
     headers: { authorization: `Bearer ${cfg.openaiKey}`, "content-type": "application/json" },
     // No temperature: newer reasoning models reject anything but the default.
     body: JSON.stringify({ model: cfg.writerModel, response_format: { type: "json_object" }, messages })
   });
-  await check(res, "Написание поста");
+  await check(res, what);
   const data = await res.json();
   return data.choices?.[0]?.message?.content ?? "";
 }
@@ -514,8 +571,58 @@ async function write(cfg, input, previous) {
   const draft = parse(raw);
   if (previous?.length) draft.suitable = true;
   if (!draft.suitable) return { ...draft, thought: "", posts: [] };
-  const posts = await finish(cfg, messages, raw, draft.posts, input.transcript);
-  return { ...draft, thought: draft.thought || posts.join("\n\n"), posts };
+  let posts = await finish(cfg, messages, raw, draft.posts, input.transcript);
+  let thought = draft.thought || posts.join("\n\n");
+  let issues = await checkMeaning(cfg, input, thought, posts);
+  if (issues) {
+    const current = JSON.stringify({ suitable: true, reason: draft.reason, title: draft.title, thought, posts });
+    const repair = [
+      ...messages,
+      { role: "assistant", content: current },
+      {
+        role: "user",
+        content: `Проверка смысла нашла, где мысль искажена: ${issues}. Исправь эти места: верни её смысл, как в голосовом. Ничего не добавляй, остальное не трогай, текст остаётся чистым и простым. Ответ: тот же JSON, thought и posts целиком.`
+      }
+    ];
+    const again = await ask(cfg, repair);
+    const fixed = parse(again);
+    if (fixed.posts.length) {
+      posts = await finish(cfg, repair, again, fixed.posts, input.transcript);
+      thought = fixed.thought || posts.join("\n\n");
+      issues = await checkMeaning(cfg, input, thought, posts);
+    }
+  }
+  if (issues) {
+    const why = "не получилось передать мысль без искажений: " + issues;
+    if (previous?.length) throw new Error(why);
+    return { ...draft, suitable: false, reason: why.slice(0, 400), thought: "", posts: [] };
+  }
+  return { ...draft, thought, posts };
+}
+async function checkMeaning(cfg, input, thought, posts) {
+  const raw = await ask(
+    cfg,
+    [
+      { role: "system", content: CHECK_SYSTEM },
+      { role: "user", content: checkUser(input, thought, posts) }
+    ],
+    "Проверка смысла"
+  );
+  let obj;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    throw new Error("Проверка смысла ответила не JSON: " + raw.slice(0, 200));
+  }
+  if (obj.ok === true) return "";
+  const list = (Array.isArray(obj.issues) ? obj.issues : []).map((i) => {
+    if (typeof i === "string") return i.trim();
+    const { text: text2, problem } = i ?? {};
+    const where = String(text2 ?? "").trim().slice(0, 160);
+    const what = String(problem ?? "").trim();
+    return where ? `«${where}»: ${what}` : what;
+  });
+  return list.filter(Boolean).join("; ") || "смысл ушёл от голосового";
 }
 async function finish(cfg, messages, raw, posts, transcript) {
   const history = [...messages, { role: "assistant", content: raw }];

@@ -15,16 +15,40 @@
  * meaning only, her key words, but sentences rebuilt wherever speech made them
  * hard to follow.
  *
+ * Then she said: my thought must not be distorted. Cleaning a thought is where
+ * a model quietly makes it louder, more general, or a better-known idea that
+ * sounds close. So the rules now put her meaning above smoothness, and every
+ * text is checked against the transcript by a separate pass (CHECK_SYSTEM in
+ * prompt.ts) before it can be queued.
+ *
  * The rules go to the model (STYLE_RULES); aiTells() checks the answer and
  * asks for one more pass; noDashes() is the last guard before anything is
  * shown or published, because a dash is the one tell that must never get out.
  */
 
 /** Bump when the rules change: everything not yet published is written again from its transcript. */
-export const STYLE_VERSION = 3;
+export const STYLE_VERSION = 4;
 
 export const STYLE_RULES = `
-ЧИСТАЯ ЧЁТКАЯ МЫСЛЬ. ЭТО ГЛАВНОЕ
+НЕ ИСКАЖАЙ ЕЁ МЫСЛЬ. ЭТО ВАЖНЕЕ ВСЕГО
+Чистота нужна, чтобы её мысль было легче понять. Но мысль должна остаться
+ровно её. Лучше чуть менее гладко, чем красиво, но не то, что она сказала.
+- Каждое утверждение в тексте должно быть в голосовом. Нет в голосовом, нет
+  и в тексте.
+- Не усиливай и не смягчай. «Иногда» не становится «всегда», «может быть» не
+  становится «точно», «мне кажется» не становится «так и есть». И наоборот.
+- Её личный опыт не превращай в правило для всех, а общее в личное.
+- Не меняй, кто что делает, что чему причина, что хорошо и что плохо. Не
+  добавляй «потому что», «поэтому», «значит», если она эту связь не проводила.
+- Оговорку, условие или «но», без которых мысль понимается иначе, оставь.
+- Не подменяй её мысль похожей известной идеей. Что у неё главное, то
+  главное и в тексте.
+- Её вывод передай её выводом. Фразу, в которой она сама сформулировала
+  мысль, бери почти дословно.
+- Если не уверена, что она имела в виду, оставь её формулировку, а не
+  угадывай. Если мысль целиком неясна, голосовое не подходит.
+
+ЧИСТАЯ ЧЁТКАЯ МЫСЛЬ
 Голосовое это живая речь: мысль ходит кругами, повторяется, обрастает
 отступлениями и оговорками. Твоя работа: достать из него одну мысль и
 изложить её чисто и чётко. Так, как Анастасия написала бы сама, если бы села

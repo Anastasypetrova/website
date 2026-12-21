@@ -82,11 +82,12 @@ function postHtml(p) {
 
 // ---------------------------------------------------------------- fake services
 
-const calls = { tme: 0, audio: 0, transcribe: [], write: [], tg: [], threads: [] };
+const calls = { tme: 0, audio: 0, transcribe: [], write: [], check: [], tg: [], threads: [] };
 let msgId = 100;
 let openaiDown = false;
 let threadsFailPublishAt = 0; // fail the Nth threads_publish call from now
 let writer = null; // optional override: (userText, messages) => object
+let checker = null; // optional override for the meaning check: (userText) => object
 let threadsPublishes = 0;
 let threadsBlocked = false; // Meta's "API access blocked" on everything that publishes
 const BLOCKED = { error: { message: 'API access blocked.', type: 'OAuthException', code: 200, fbtrace_id: 'AbC123' } };
@@ -127,6 +128,11 @@ globalThis.fetch = async (input, init = {}) => {
     if (url.pathname === '/v1/chat/completions') {
       const body = await req.json();
       const user = body.messages[1].content;
+      if (body.messages[0].content.startsWith('ПРОВЕРКА СМЫСЛА')) {
+        calls.check.push(body);
+        const verdict = checker ? checker(user) : { ok: true, issues: [] };
+        return json({ choices: [{ message: { content: JSON.stringify(verdict) } }] });
+      }
       calls.write.push(body);
       const out = writer ? writer(user, body.messages) : defaultWriter(user);
       return json({ choices: [{ message: { content: JSON.stringify(out) } }] });
@@ -217,7 +223,7 @@ const press = (data, messageId = 1) =>
   update({ callback_query: { id: 'cb', data, message: { message_id: messageId, chat: { id: Number(OWNER) } } } });
 const sent = () => calls.tg.filter((c) => c.method === 'sendMessage');
 const lastSent = () => sent().at(-1)?.body.text ?? '';
-const reset = () => { calls.tg = []; calls.threads = []; calls.transcribe = []; calls.write = []; };
+const reset = () => { calls.tg = []; calls.threads = []; calls.transcribe = []; calls.write = []; calls.check = []; };
 
 // ================================================================= tests
 
@@ -677,6 +683,73 @@ console.log('Голос без примет нейросети');
   const outTexts = calls.threads.filter((c) => c.path === '/v1.0/777/threads').map((c) => c.text);
   assert.deepEqual(outTexts, ['Раз, два.', 'Три.']);
   ok('и в ручной правке, и в самой публикации тире не проходят');
+}
+
+console.log('Смысл не искажается');
+{
+  const rules = mod.style.STYLE_RULES;
+  assert.ok(rules.includes('НЕ ИСКАЖАЙ ЕЁ МЫСЛЬ') && rules.indexOf('НЕ ИСКАЖАЙ ЕЁ МЫСЛЬ') < rules.indexOf('ЧИСТАЯ ЧЁТКАЯ МЫСЛЬ'));
+  assert.ok(!/[—–]/.test(rules));
+
+  env = makeEnv();
+  channel.length = 0;
+  channel.push(
+    { id: 61, date: '2025-02-01T10:00:00+00:00', voice: 90 },
+    { id: 62, date: '2025-02-02T10:00:00+00:00', voice: 90 },
+    { id: 63, date: '2025-02-03T10:00:00+00:00', voice: 90 },
+  );
+  transcripts[61] = 'Иногда тревога приходит, когда ничего не случилось. Это ум ищет, за что зацепиться. Я на это просто смотрю.';
+  transcripts[62] = 'Мне кажется, деньги любят спокойствие. Когда я спокойна, они приходят легче. Но это мой опыт.';
+  transcripts[63] = 'Тело всегда здесь, оно никуда не уходит. Ум уходит в будущее и там тревожится. Возвращайтесь в тело, ребят.';
+  writer = (user, messages) => {
+    const base = defaultWriter(user);
+    const repairing = messages.at(-1).content.startsWith('Проверка смысла нашла');
+    if (user.includes('Иногда тревога') && !repairing) {
+      return { ...base, posts: ['Всегда тревога приходит, когда ничего не случилось.', 'Это ум ищет, за что зацепиться. Я на это просто смотрю.'] };
+    }
+    return base;
+  };
+  checker = (text) => {
+    if (text.includes('Всегда тревога')) return { ok: false, issues: [{ text: 'Всегда тревога приходит', problem: 'она сказала «иногда»' }] };
+    if (text.includes('деньги любят')) return { ok: false, issues: [{ text: 'Деньги любят спокойствие.', problem: 'у неё «мне кажется» и «это мой опыт», а тут правило для всех' }] };
+    return { ok: true, issues: [] };
+  };
+  reset();
+  await run(msk('2026-12-15', '10:00'));
+
+  assert.equal(calls.check.length, 5, 'каждый текст проверяется, исправленный ещё раз');
+  assert.ok(calls.check.every((c) => c.messages[1].content.includes('РАСШИФРОВКА ГОЛОСОВОГО') && c.messages[1].content.includes('ПОСТЫ ДЛЯ THREADS')));
+  const repair = calls.write.find((w) => w.messages.at(-1).content.startsWith('Проверка смысла нашла') && w.messages[1].content.includes('Иногда тревога'));
+  assert.ok(repair && repair.messages.at(-1).content.includes('она сказала «иногда»'));
+  assert.ok(repair.messages.at(-2).content.includes('Всегда тревога'), 'модель видит, что именно она написала');
+  const r61 = row(env.DB, 61);
+  assert.equal(r61.status, 'queued');
+  assert.ok(!r61.parts.includes('Всегда') && r61.parts.includes('Иногда тревога'));
+  ok('если смысл ушёл («иногда» стало «всегда»), текст отправляется на исправление и проверяется ещё раз');
+
+  const r62 = row(env.DB, 62);
+  assert.equal(r62.status, 'skipped');
+  assert.ok(r62.reason.startsWith('не получилось передать мысль без искажений') && r62.reason.includes('это мой опыт'), r62.reason);
+  assert.equal(r62.parts, '[]');
+  assert.equal(row(env.DB, 63).status, 'queued');
+  assert.ok(!sent().some((m) => m.body.text.includes('Всегда тревога') || m.body.text.includes('деньги любят')));
+  ok('если искажение осталось и после исправления, пост не выходит и в превью не попадает');
+
+  // A rewrite she asked for that keeps distorting her thought: the old text stays.
+  const next = Number(state(env.DB, 'next_id'));
+  const before = row(env.DB, next);
+  checker = () => ({ ok: false, issues: [{ text: 'что-то', problem: 'не так, как у неё' }] });
+  reset();
+  clock = msk('2026-12-15', '10:05');
+  await press(`rw:${next}:${before.version}`);
+  assert.deepEqual([row(env.DB, next).parts, row(env.DB, next).version], [before.parts, before.version]);
+  reset();
+  await run(msk('2026-12-15', '10:20'));
+  assert.ok(sent().some((m) => m.body.text.includes('Не получилось переписать, пост остался прежним')));
+  assert.deepEqual([row(env.DB, next).parts, row(env.DB, next).version], [before.parts, before.version]);
+  ok('переписанный по кнопке текст с искажением не подменяет старый');
+  writer = null;
+  checker = null;
 }
 
 console.log('Файл для вставки в Cloudflare');

@@ -3,7 +3,7 @@
  * One key for both, the same key the site's forms already use.
  */
 import type { Config } from './env';
-import { MAX_CHARS, MAX_PARTS, MIN_PARTS, TRANSCRIBE_HINT, WRITER_SYSTEM, writerUser, type WriterInput } from './prompt';
+import { CHECK_SYSTEM, checkUser, MAX_CHARS, MAX_PARTS, MIN_PARTS, TRANSCRIBE_HINT, WRITER_SYSTEM, writerUser, type WriterInput } from './prompt';
 import { aiTells, noDashes } from './style';
 
 /**
@@ -47,14 +47,14 @@ export interface Draft {
   posts: string[];
 }
 
-async function ask(cfg: Config, messages: { role: string; content: string }[]): Promise<string> {
+async function ask(cfg: Config, messages: { role: string; content: string }[], what = 'Написание поста'): Promise<string> {
   const res = await fetch(`${cfg.openaiApi}/chat/completions`, {
     method: 'POST',
     headers: { authorization: `Bearer ${cfg.openaiKey}`, 'content-type': 'application/json' },
     // No temperature: newer reasoning models reject anything but the default.
     body: JSON.stringify({ model: cfg.writerModel, response_format: { type: 'json_object' }, messages }),
   });
-  await check(res, 'Написание поста');
+  await check(res, what);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   return data.choices?.[0]?.message?.content ?? '';
 }
@@ -94,7 +94,10 @@ type Message = { role: string; content: string };
  * Turns a transcript into a clean thought and a chain, or says it holds no
  * finished thought. The chain then goes through finish(): one pass to remove
  * what gives it away as written by a model, one to fix the length, and the
- * dash guard.
+ * dash guard. Last comes the meaning check: where the text says something she
+ * did not, the writer gets one try to put her meaning back. A text that still
+ * distorts her thought is never queued: a new voice message is skipped, a
+ * rewrite she asked for fails and the old text stays.
  */
 export async function write(cfg: Config, input: WriterInput, previous?: string[]): Promise<Draft> {
   const messages: Message[] = [
@@ -105,8 +108,66 @@ export async function write(cfg: Config, input: WriterInput, previous?: string[]
   const draft = parse(raw);
   if (previous?.length) draft.suitable = true; // a rewrite is never a verdict on the voice message
   if (!draft.suitable) return { ...draft, thought: '', posts: [] };
-  const posts = await finish(cfg, messages, raw, draft.posts, input.transcript);
-  return { ...draft, thought: draft.thought || posts.join('\n\n'), posts };
+  let posts = await finish(cfg, messages, raw, draft.posts, input.transcript);
+  let thought = draft.thought || posts.join('\n\n');
+  let issues = await checkMeaning(cfg, input, thought, posts);
+  if (issues) {
+    const current = JSON.stringify({ suitable: true, reason: draft.reason, title: draft.title, thought, posts });
+    const repair: Message[] = [
+      ...messages,
+      { role: 'assistant', content: current },
+      {
+        role: 'user',
+        content:
+          `Проверка смысла нашла, где мысль искажена: ${issues}. ` +
+          'Исправь эти места: верни её смысл, как в голосовом. Ничего не добавляй, остальное не трогай, текст остаётся чистым и простым. ' +
+          'Ответ: тот же JSON, thought и posts целиком.',
+      },
+    ];
+    const again = await ask(cfg, repair);
+    const fixed = parse(again);
+    if (fixed.posts.length) {
+      posts = await finish(cfg, repair, again, fixed.posts, input.transcript);
+      thought = fixed.thought || posts.join('\n\n');
+      issues = await checkMeaning(cfg, input, thought, posts);
+    }
+  }
+  if (issues) {
+    const why = 'не получилось передать мысль без искажений: ' + issues;
+    if (previous?.length) throw new Error(why);
+    return { ...draft, suitable: false, reason: why.slice(0, 400), thought: '', posts: [] };
+  }
+  return { ...draft, thought, posts };
+}
+
+/**
+ * Where the text says something she did not, in words the writer can act on;
+ * '' if her meaning is intact.
+ */
+export async function checkMeaning(cfg: Config, input: WriterInput, thought: string, posts: string[]): Promise<string> {
+  const raw = await ask(
+    cfg,
+    [
+      { role: 'system', content: CHECK_SYSTEM },
+      { role: 'user', content: checkUser(input, thought, posts) },
+    ],
+    'Проверка смысла',
+  );
+  let obj: Record<string, unknown>;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    throw new Error('Проверка смысла ответила не JSON: ' + raw.slice(0, 200));
+  }
+  if (obj.ok === true) return '';
+  const list = (Array.isArray(obj.issues) ? obj.issues : []).map((i) => {
+    if (typeof i === 'string') return i.trim();
+    const { text, problem } = (i ?? {}) as { text?: unknown; problem?: unknown };
+    const where = String(text ?? '').trim().slice(0, 160);
+    const what = String(problem ?? '').trim();
+    return where ? `«${where}»: ${what}` : what;
+  });
+  return list.filter(Boolean).join('; ') || 'смысл ушёл от голосового';
 }
 
 async function finish(cfg: Config, messages: Message[], raw: string, posts: string[], transcript: string): Promise<string[]> {
