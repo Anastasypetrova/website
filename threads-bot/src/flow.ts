@@ -5,7 +5,8 @@
  *   2. keep the Threads token alive
  *   3. find voice messages in the channel it has not seen, oldest first
  *   4. turn a few of them into posts (or decide there is no finished thought)
- *   5. make sure the next post is chosen and Anastasia has seen it
+ *   5. write a few older posts again if the style rules changed since
+ *   6. make sure the next post is chosen and Anastasia has seen it
  *
  * Each step is wrapped on its own: a channel page that fails to load must not
  * cost the day's publication, and a broken model must not stop the queue from
@@ -14,10 +15,10 @@
 import { config, type Config, type Env } from './env';
 import {
   acquireLock, counts, ensureSchema, getPost, getState, insertFound, nextQueued, pendingWork,
-  releaseLock, rememberPreview, setState, updatePost, type Post, type Status,
+  releaseLock, rememberPreview, reworkCandidates, setState, updatePost, type Post, type Status,
 } from './db';
 import { fetchAfter, fetchPost, isOwnSource, type ChannelPost } from './channel';
-import { SetupError, polish, transcribe, write } from './openai';
+import { SetupError, transcribe, write } from './openai';
 import { STYLE_VERSION, noDashes } from './style';
 import { currentToken, keepTokenAlive, publishChain, tokenAtRisk } from './threads';
 import { dropButtons, esc, send, type Button } from './telegram';
@@ -26,6 +27,8 @@ import { addDays, humanDay, local, ruDate, slotDay } from './time';
 const ALERT_EVERY_MS = 6 * 3600 * 1000;
 const MAX_TRIES = 3;
 const PAGES_PER_RUN = 3;
+/** Older posts written again per run; no audio involved, so more than BATCH. */
+const REWORK_PER_RUN = 5; // keeps a run well under Cloudflare's 50 outside requests
 
 export async function tick(env: Env, now: Date): Promise<void> {
   const cfg = config(env);
@@ -43,6 +46,7 @@ export async function tick(env: Env, now: Date): Promise<void> {
     await step(db, cfg, now, 'rewrite', () => finishPendingRewrite(db, cfg, now));
     await step(db, cfg, now, 'discover', () => discover(db, cfg));
     await step(db, cfg, now, 'process', () => processBatch(db, cfg));
+    await step(db, cfg, now, 'rework', () => reworkBatch(db, cfg, now));
     await step(db, cfg, now, 'preview', () => ensurePreview(db, cfg, now));
     await step(db, cfg, now, 'summary', () => archiveSummary(db, cfg, now));
   } finally {
@@ -135,15 +139,7 @@ export async function processBatch(db: D1Database, cfg: Config): Promise<void> {
         await updatePost(db, row.id, { status: 'skipped', reason: 'почти нет слов' });
         continue;
       }
-      const draft = await write(cfg, { transcript, caption: row.caption, context: row.context, date: row.posted_at });
-      await updatePost(
-        db,
-        row.id,
-        draft.suitable
-          ? { status: 'queued', reason: draft.reason, title: draft.title, parts: draft.posts, version: 1, error: null }
-          : { status: 'skipped', reason: draft.reason || 'нет законченной мысли', title: draft.title, error: null },
-      );
-      if (draft.suitable) await setState(db, styleKey(row.id), STYLE_VERSION);
+      await redo(db, cfg, { ...row, transcript });
     } catch (e) {
       // Wrong key or model: every message would fail the same way. Stop here,
       // charge nobody a try, and let the alert say what to fix.
@@ -164,38 +160,91 @@ export async function ensurePreview(db: D1Database, cfg: Config, now: Date): Pro
     const post = await getPost(db, current);
     if (post && (post.status === 'queued' || post.status === 'publishing')) return;
   }
-  const next = await nextQueued(db);
-  if (!next) {
-    await setState(db, 'next_id', null);
+  // A post written under older rules is written again first, and may turn
+  // out to hold no finished thought after all; then the next one is tried.
+  for (let i = 0; i < 3; i++) {
+    const next = await nextQueued(db);
+    if (!next) {
+      await setState(db, 'next_id', null);
+      return;
+    }
+    const post = await freshen(db, cfg, next);
+    if (!post) continue;
+    const day = slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, 'last_day'));
+    // Shown first, scheduled second: a post she never saw must not go out.
+    await sendPreview(db, cfg, post, day, now);
+    await setState(db, 'next_id', post.id);
+    await setState(db, 'next_day', day);
     return;
   }
-  const day = slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, 'last_day'));
-  // Shown first, scheduled second: a post she never saw must not go out.
-  await sendPreview(db, cfg, await freshen(db, cfg, next), day, now);
-  await setState(db, 'next_id', next.id);
-  await setState(db, 'next_day', day);
 }
 
 const styleKey = (id: number) => `style:${id}`;
 
 /**
- * A chain written before the current style rules gets one editing pass right
- * before she sees it: one model call a day instead of redoing the whole queue
- * at once. If the pass fails, the chain still goes out, only without dashes.
+ * Writes a post from its transcript under the current rules: the clean
+ * thought, the chain, and whether there is a finished thought at all. Used for
+ * new voice messages and for older posts once the rules change. The version
+ * goes up, so buttons and replies on a preview of the old text stop working.
  */
-async function freshen(db: D1Database, cfg: Config, post: Post): Promise<Post> {
-  if (Number(await getState(db, styleKey(post.id))) >= STYLE_VERSION) return post;
-  let parts = post.parts.map(noDashes);
-  if (post.transcript) {
+export async function redo(db: D1Database, cfg: Config, post: Post): Promise<Post> {
+  const draft = await write(cfg, { transcript: post.transcript ?? '', caption: post.caption, context: post.context, date: post.posted_at });
+  const patch: Partial<Post> = draft.suitable
+    ? { status: 'queued', reason: draft.reason, title: draft.title, thought: draft.thought, parts: draft.posts, version: post.version + 1, error: null }
+    : { status: 'skipped', reason: draft.reason || 'нет законченной мысли', title: draft.title, thought: draft.thought || null, parts: [], error: null };
+  await updatePost(db, post.id, patch);
+  await setState(db, styleKey(post.id), STYLE_VERSION);
+  return { ...post, ...patch };
+}
+
+/**
+ * When the rules change, everything not yet out is written again from its
+ * transcript, a few posts per run, the next one to be shown first. If that one
+ * was already shown to her, she gets the new version straight away.
+ */
+export async function reworkBatch(db: D1Database, cfg: Config, now: Date): Promise<void> {
+  const nextId = Number(await getState(db, 'next_id')) || 0;
+  for (const post of await reworkCandidates(db, STYLE_VERSION, REWORK_PER_RUN, nextId)) {
+    let updated: Post;
     try {
-      parts = await polish(cfg, post.transcript, post.parts);
+      updated = await redo(db, cfg, post);
     } catch (e) {
-      console.error('polish', e instanceof Error ? e.message : e);
+      if (e instanceof SetupError) throw e;
+      // One broken post must not hold up the rest: it keeps its old text.
+      await updatePost(db, post.id, { error: e instanceof Error ? e.message : String(e) });
+      await setState(db, styleKey(post.id), STYLE_VERSION);
+      continue;
+    }
+    if (post.id !== nextId || !cfg.ownerChatId) continue;
+    if (updated.status === 'queued') {
+      const day = (await getState(db, 'next_day')) || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, 'last_day'));
+      await send(cfg, cfg.ownerChatId, '✨ Переписала следующий пост по-новому: одна чистая мысль, без лишнего. Старое превью больше не действует, вот новое:');
+      await sendPreview(db, cfg, updated, day, now);
+    } else {
+      await setState(db, 'next_id', null);
+      await send(cfg, cfg.ownerChatId, 'Следующий пост, переписанный по-новому, оказался без законченной мысли. Убрала его, сейчас пришлю другой.');
     }
   }
-  await updatePost(db, post.id, { parts });
-  await setState(db, styleKey(post.id), STYLE_VERSION);
-  return { ...post, parts };
+}
+
+/**
+ * The last check before she sees a post: written under the current rules?
+ * If not, it is written again now; null if it then holds no finished thought.
+ * If writing fails, the old text is shown, only without dashes.
+ */
+async function freshen(db: D1Database, cfg: Config, post: Post): Promise<Post | null> {
+  if (Number(await getState(db, styleKey(post.id))) >= STYLE_VERSION || !post.transcript) return post;
+  try {
+    const updated = await redo(db, cfg, post);
+    return updated.status === 'queued' ? updated : null;
+  } catch (e) {
+    if (e instanceof SetupError) throw e;
+    console.error('freshen', e instanceof Error ? e.message : e);
+    const parts = post.parts.map(noDashes);
+    await updatePost(db, post.id, { parts });
+    await setState(db, styleKey(post.id), STYLE_VERSION);
+    return { ...post, parts };
+  }
 }
 
 export async function sendPreview(db: D1Database, cfg: Config, post: Post, day: string, now: Date): Promise<void> {
@@ -284,8 +333,8 @@ export async function rewrite(db: D1Database, cfg: Config, postId: number, versi
     return;
   }
   const draft = await write(cfg, { transcript: post.transcript, caption: post.caption, context: post.context, date: post.posted_at }, post.parts);
-  const updated: Post = { ...post, parts: draft.posts, title: draft.title || post.title, version: post.version + 1 };
-  await updatePost(db, post.id, { parts: updated.parts, title: updated.title, version: updated.version });
+  const updated: Post = { ...post, parts: draft.posts, title: draft.title || post.title, thought: draft.thought || post.thought, version: post.version + 1 };
+  await updatePost(db, post.id, { parts: updated.parts, title: updated.title, thought: updated.thought, version: updated.version });
   await setState(db, 'rewrite_pending', null);
   await setState(db, styleKey(post.id), STYLE_VERSION);
   const isNext = Number(await getState(db, 'next_id')) === post.id;

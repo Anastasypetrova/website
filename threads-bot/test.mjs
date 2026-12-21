@@ -167,10 +167,6 @@ globalThis.fetch = async (input, init = {}) => {
 
 /** Splits the transcript into two pieces; says "no" to announcements. */
 function defaultWriter(user) {
-  if (user.includes('ЦЕПОЧКА СЕЙЧАС:')) {
-    const parts = user.split('ЦЕПОЧКА СЕЙЧАС:\n')[1].split(/--- \d+ ---\n/).map((p) => p.trim()).filter(Boolean);
-    return { posts: parts.map((p) => p.replace(/ — /g, '. ') + ' (правка)') };
-  }
   const transcript = user.split('РАСШИФРОВКА:\n')[1].split('\n\nПРОШЛАЯ ВЕРСИЯ')[0];
   if (transcript.startsWith('АНОНС')) return { suitable: false, reason: 'анонс эфира', title: '', posts: [] };
   const sentences = transcript.split(/(?<=\.)\s+/);
@@ -180,6 +176,7 @@ function defaultWriter(user) {
     suitable: true,
     reason: 'цельная мысль',
     title: rewrite ? 'Новая версия' : 'Тема ' + transcript.slice(0, 12),
+    thought: 'Мысль: ' + transcript,
     posts: [sentences.slice(0, half).join(' ') + (rewrite ? ' (по-другому)' : ''), sentences.slice(half).join(' ')],
   };
 }
@@ -298,6 +295,8 @@ console.log('Первый прогон: архив канала');
   assert.equal(calls.transcribe[0].language, 'ru');
   assert.equal(row(env.DB, 14).reason, 'слишком короткое');
   assert.equal(row(env.DB, 16).reason, 'анонс эфира');
+  assert.equal(row(env.DB, 11).thought, 'Мысль: ' + transcripts[11]);
+  assert.equal(row(env.DB, 16).thought, null);
   ok('за раз разбирается 4 голосовых; короткое пропущено без оплаты расшифровки, анонс отсеян');
 
   const asked = (id) => calls.write.find((w) => w.messages[1].content.includes(transcripts[id])).messages[1].content;
@@ -607,24 +606,66 @@ console.log('Голос без примет нейросети');
   assert.ok(pieces31.every((t) => !/[—–]/.test(t)), pieces31.join('\n'));
   ok('новая цепочка с приметами отправляется на одну доработку; тире до превью не доходят');
 
-  // A chain written under the old rules is edited once, right before she sees it.
+  // The next post, rewritten under the new rules, may hold no finished thought: it is dropped and another shown.
   env = makeEnv();
   channel.length = 0;
   await run(msk('2026-12-15', '09:00')); // empty channel: just creates the tables
-  env.DB.sql.prepare(`INSERT INTO posts (id, posted_at, seconds, status, transcript, title, parts, version)
-    VALUES (41, '2025-01-06T10:00:00+00:00', 80, 'queued', 'Тревога это ум. Вернитесь в тело, ребят.', 'Тревога', ?, 1)`)
-    .run(JSON.stringify(['Тревога — это ум.', 'Вернитесь в тело.']));
+  const insert = (id, status, transcript, parts = [], version = 1) => env.DB.sql
+    .prepare(`INSERT INTO posts (id, posted_at, seconds, status, transcript, title, parts, version) VALUES (?, '2025-01-06T10:00:00+00:00', 80, ?, ?, 'Старое', ?, ?)`)
+    .run(id, status, transcript, JSON.stringify(parts), version);
+  insert(51, 'queued', 'АНОНС. Через двадцать минут эфир в клубе, приходите все, жду вас всех там, будет очень интересно.', ['Эфир.', 'Приходите.']);
+  insert(52, 'queued', 'Ум шумит, а вы здесь. Это нормально, так и должно быть всегда, ребят, не бойтесь этого шума.', ['Ум шумит, а вы здесь.', 'Это нормально.']);
+  env.DB.sql.prepare(`INSERT INTO state (key, value) VALUES ('style:52', ?), ('next_id', '51'), ('next_day', '2026-12-16')`).run(String(STYLE_VERSION));
   reset();
   await run(msk('2026-12-15', '10:00'));
-  const polished = JSON.parse(row(env.DB, 41).parts);
-  assert.deepEqual(polished, ['Тревога. это ум. (правка)', 'Вернитесь в тело. (правка)']);
-  assert.ok(calls.write[0].messages[0].content.startsWith('Ты редактор Анастасии'));
-  assert.ok(sent().some((m) => m.body.text.includes('(правка)')));
-  assert.equal(state(env.DB, 'style:41'), String(STYLE_VERSION));
+  assert.equal(row(env.DB, 51).status, 'skipped');
+  assert.equal(calls.write.length, 1);
+  assert.equal(state(env.DB, 'next_id'), '52');
+  assert.ok(sent().some((m) => m.body.text.includes('оказался без законченной мысли')));
+  assert.ok(sent().some((m) => m.body.text.includes('https://t.me/into_samadhi/52')));
+  ok('если следующий пост после переписывания оказался пустым, он убирается и приходит другой');
+
+  // Under new rules everything not yet out is written again from its transcript, the next post first.
+  env = makeEnv();
+  channel.length = 0;
+  await run(msk('2026-12-15', '09:00'));
+  insert(41, 'queued', 'Тревога это ум. Вернитесь в тело, ребят. Тело всегда здесь, а ум всё время где-то в будущем.', ['Тревога — это ум.', 'Вернитесь в тело.']);
+  insert(42, 'skipped', 'Ну вот смотрите, ребят. Состояние первично. Всё остальное подтягивается за ним, проверьте.');
+  insert(43, 'skipped', null);
+  insert(44, 'published', 'Опубликованное уже. Не трогать это никогда больше, оно вышло.', ['Вышло.', 'Да.']);
+  insert(45, 'rejected', 'Отклонённое тобой. Тоже не трогать никогда, ты его убрала.', ['Убрано.', 'Да.']);
+  env.DB.sql.prepare(`INSERT INTO state (key, value) VALUES ('style:41', '2'), ('next_id', '41'), ('next_day', '2026-12-15')`).run();
   reset();
-  await say('/next');
+  await run(msk('2026-12-15', '10:00'));
+  assert.equal(calls.write.length, 2);
+  assert.ok(calls.write[0].messages[1].content.includes('Тревога это ум'), 'следующий пост переписывается первым');
+  const system = calls.write[0].messages[0].content;
+  assert.ok(system.includes('ЧИСТАЯ ЧЁТКАЯ МЫСЛЬ') && system.includes('"thought"') && !system.includes('ПРАВКА МИНИМАЛЬНАЯ'));
+  const r41 = row(env.DB, 41);
+  assert.equal(r41.status, 'queued');
+  assert.equal(r41.version, 2);
+  assert.ok(r41.thought.startsWith('Мысль: Тревога это ум.'));
+  assert.ok(!JSON.parse(r41.parts).includes('Тревога — это ум.'));
+  assert.equal(row(env.DB, 42).status, 'queued');
+  assert.ok(row(env.DB, 42).thought.includes('Состояние первично'));
+  assert.deepEqual([43, 44, 45].map((id) => row(env.DB, id).status), ['skipped', 'published', 'rejected']);
+  assert.deepEqual(JSON.parse(row(env.DB, 44).parts), ['Вышло.', 'Да.']);
+  assert.equal(state(env.DB, 'style:41'), String(STYLE_VERSION));
+  assert.equal(state(env.DB, 'style:42'), String(STYLE_VERSION));
+  assert.equal(state(env.DB, 'style:44'), null);
+  assert.ok(sent().some((m) => m.body.text.startsWith('✨ Переписала следующий пост')));
+  assert.ok(sent().at(-1).body.reply_markup.inline_keyboard[0].some((b) => b.callback_data === 'rw:41:2'));
+  ok('старые посты переписываются в чистую мысль из расшифровки; пропущенные пересматриваются, вышедшие и убранные не трогаются');
+
+  reset();
+  await press('no:41:1');
+  assert.equal(row(env.DB, 41).status, 'queued');
+  await run(msk('2026-12-15', '10:15'));
   assert.equal(calls.write.length, 0);
-  ok('цепочка из старой очереди дочищается один раз, перед тем как ты её увидишь');
+  const bankKey = await mod.env.derivedKey(mod.env.config(env), 'bank');
+  const bankPage = await (await call('/bank?key=' + bankKey)).text();
+  assert.ok(bankPage.indexOf('Мысль: Тревога это ум.') < bankPage.indexOf('цепочка для Threads'));
+  ok('кнопки старого превью не срабатывают; на странице /bank сначала чистая мысль, второй раз ничего не переписывается');
 
   // What she types by hand and what goes out are both without dashes.
   reset();

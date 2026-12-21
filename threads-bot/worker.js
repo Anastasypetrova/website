@@ -1,5 +1,5 @@
 // src/env.ts
-var VERSION = "2026-12-17";
+var VERSION = "2026-12-21";
 var DEFAULTS = {
   CHANNEL: "into_samadhi",
   PUBLISH_TIME: "19:00",
@@ -84,9 +84,16 @@ var SCHEMA = [
   )`
 ];
 var ready = /* @__PURE__ */ new WeakSet();
+var ADDED_COLUMNS = ["ALTER TABLE posts ADD COLUMN thought TEXT"];
 async function ensureSchema(db) {
   if (ready.has(db)) return;
   await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+  for (const sql of ADDED_COLUMNS) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+    }
+  }
   ready.add(db);
 }
 function toPost(row) {
@@ -106,6 +113,7 @@ function toPost(row) {
     context: String(row.context ?? ""),
     status: String(row.status),
     transcript: row.transcript ?? null,
+    thought: row.thought ?? null,
     reason: row.reason ?? null,
     title: row.title ?? null,
     parts: list(row.parts),
@@ -128,6 +136,15 @@ async function listPosts(db, status) {
 }
 async function pendingWork(db, limit) {
   const { results } = await db.prepare(`SELECT * FROM posts WHERE status = 'new' ORDER BY id LIMIT ?`).bind(limit).all();
+  return results.map(toPost);
+}
+async function reworkCandidates(db, styleVersion, limit, firstId) {
+  const { results } = await db.prepare(
+    `SELECT p.* FROM posts p LEFT JOIN state s ON s.key = 'style:' || p.id
+       WHERE p.status IN ('queued', 'skipped') AND p.transcript IS NOT NULL AND length(p.transcript) >= 80
+         AND COALESCE(CAST(s.value AS INTEGER), 0) < ?
+       ORDER BY (p.id = ?) DESC, p.id LIMIT ?`
+  ).bind(styleVersion, firstId, limit).all();
   return results.map(toPost);
 }
 async function nextQueued(db) {
@@ -256,21 +273,27 @@ function escapeRe(s) {
 }
 
 // src/style.ts
-var STYLE_VERSION = 2;
+var STYLE_VERSION = 3;
 var STYLE_RULES = `
-ГОЛОС: ЭТО ГЛАВНОЕ. ПРАВКА МИНИМАЛЬНАЯ
-Это её речь, а не твой текст. Бери её предложения из расшифровки как есть и
-правь минимально. Есть в расшифровке слово? Бери его, а не синоним
-покрасивее. Своих фраз не пиши, не пересказывай своими словами.
-Мысль должна быть чистой: если она говорит одно и то же несколько раз
-разными словами, оставь один раз, самый сильный вариант. Без повторов.
-Она говорит людям «вы» и часто «ребят». Её живые слова: «смотрите»,
-«понимаете», «просто», «на самом деле», «реально», «вообще». Оставляй их там,
-где она их сказала, и не вставляй туда, где не говорила.
-Короткие предложения. Можно начинать с «А», «И», «Но». Пусть текст будет
-немного неровным, как живая речь. Не вылизывай его.
-Убирай только слова-паразиты («короче», «как бы», «вот», «типа», «ну»,
-«то есть»), повторы, оговорки и то, что живо только в устной речи.
+ЧИСТАЯ ЧЁТКАЯ МЫСЛЬ. ЭТО ГЛАВНОЕ
+Голосовое это живая речь: мысль ходит кругами, повторяется, обрастает
+отступлениями и оговорками. Твоя работа: достать из него одну мысль и
+изложить её чисто и чётко. Так, как Анастасия написала бы сама, если бы села
+и записала эту мысль текстом.
+- Смысл только её. Ничего не добавляй от себя: ни мыслей, ни примеров, ни
+  выводов, ни советов.
+- Убери всё лишнее: разгон («ну вот, хотела сказать»), одно и то же,
+  сказанное несколько раз разными словами, отступления в сторону, оговорки,
+  слова-паразиты, «как я уже говорила», обращения к конкретным людям.
+- Выстрой мысль так, чтобы её было легко понять: сначала главное, потом
+  объяснение, потом её пример, если он был, в конце её вывод, если он был.
+- Корявые и непонятные устные фразы переписывай. Но бери её ключевые слова
+  и образы, а не синонимы покрасивее.
+- Простые слова. Короткие ясные предложения, каждое закончено.
+- От первого лица. К людям на «вы». «Ребят» можно один раз, если она так
+  обращалась.
+- Человек, который не слышал голосового, должен понять мысль с первого
+  прочтения.
 
 ПРИМЕТЫ ТЕКСТА ОТ НЕЙРОСЕТИ. ИХ БЫТЬ НЕ ДОЛЖНО:
 1. Длинное и среднее тире. Ни одного. Вместо тире точка, запятая или
@@ -359,14 +382,19 @@ var WRITER_SYSTEM = `
 Если сомневаешься, значит не подходит. Пропустить хороший пост не страшно,
 выпустить слабый от её имени плохо.
 
-ШАГ 2. ЦЕПОЧКА (только если подходит)
-Цепочка из ${MIN_PARTS}-${MAX_PARTS} постов. Каждый пост не длиннее ${MAX_CHARS} знаков
-с пробелами, и каждый можно прочитать сам по себе.
-- Первый пост: крючок. Самая сильная её фраза или вопрос из этого голосового,
-  после которого хочется читать дальше. Её фраза, а не пересказ.
-- Дальше развитие мысли в её порядке.
-- Последний: её вывод или практический шаг, если он у неё был. Не придумывай
-  вывод, если его не было.
+ШАГ 2. ЧИСТАЯ МЫСЛЬ (только если подходит)
+Изложи мысль из голосового чисто и чётко, по правилам ниже. Это поле
+"thought": связный текст от первого лица, обычно 400-1500 знаков, не длиннее
+1800.
+
+ШАГ 3. ЦЕПОЧКА ДЛЯ THREADS
+Раздели чистую мысль на ${MIN_PARTS}-${MAX_PARTS} поста. Это та же мысль, ничего нового.
+Каждый пост не длиннее ${MAX_CHARS} знаков с пробелами, и каждый можно прочитать
+сам по себе.
+- Первый пост: крючок. Самое сильное утверждение этой мысли, одна-две фразы,
+  после которых хочется читать дальше.
+- Дальше развитие мысли.
+- Последний: её вывод, если он был. Не придумывай вывод, если его не было.
 - Короткие абзацы, пустая строка между ними.
 
 ${STYLE_RULES}
@@ -391,32 +419,10 @@ ${STYLE_RULES}
 {"suitable": true|false,
  "reason": "одна короткая фраза, почему подходит или нет",
  "title": "тема в 2-5 словах",
+ "thought": "чистая мысль целиком",
  "posts": ["первый пост", "второй пост"]}
-Если suitable = false, posts пустой список.
+Если suitable = false, thought пустая строка и posts пустой список.
 `.trim();
-var POLISH_SYSTEM = `
-Ты редактор Анастасии Петровой. Тебе дают расшифровку её голосового и цепочку
-постов для Threads, которую из него раньше сделала нейросеть. В цепочке есть
-приметы текста от нейросети. Приведи её к живому голосу Анастасии.
-
-Это минимальная правка, а не новый текст:
-- мысль и порядок те же;
-- если одна и та же мысль повторяется несколько раз, оставь один раз;
-- где нейросеть заменила её слова своими, верни её слова из расшифровки;
-- фразы, которых нет в расшифровке, убери (особенно концовки-советы и мораль);
-- ничего нового не добавляй;
-- в цепочке ${MIN_PARTS}-${MAX_PARTS} поста, каждый не длиннее ${MAX_CHARS} знаков с пробелами;
-- короткие абзацы, пустая строка между ними.
-
-${STYLE_RULES}
-
-ОТВЕТ СТРОГО JSON:
-{"posts": ["первый пост", "второй пост"]}
-`.trim();
-function polishUser(transcript, parts) {
-  return ["РАСШИФРОВКА:", transcript, "", "ЦЕПОЧКА СЕЙЧАС:", ...parts.map((p, i) => `--- ${i + 1} ---
-${p}`)].join("\n");
-}
 function writerUser(input, previous) {
   const lines = [`Дата голосового: ${input.date.slice(0, 10)}`];
   if (input.caption) lines.push(`Подпись (её слова): ${input.caption}`);
@@ -429,7 +435,7 @@ function writerUser(input, previous) {
       ...previous.map((p, i) => `--- ${i + 1} ---
 ${p}`),
       "",
-      "Сделай заметно по-другому: другой крючок в первом посте, другие акценты. Всё так же только её словами и только из этого голосового, по тем же правилам голоса. Голосовое уже признано подходящим, поэтому suitable = true."
+      "Сделай заметно по-другому: другой крючок в первом посте, другие акценты, мысль изложена иначе. Смысл тот же, только из этого голосового, по тем же правилам. Голосовое уже признано подходящим, поэтому suitable = true."
     );
   }
   return lines.join("\n");
@@ -485,6 +491,7 @@ function parse(raw) {
     suitable: obj.suitable === true,
     reason: String(obj.reason ?? "").trim(),
     title: String(obj.title ?? "").trim(),
+    thought: noDashes(tidy(String(obj.thought ?? ""))),
     posts
   };
 }
@@ -506,24 +513,15 @@ async function write(cfg, input, previous) {
   const raw = await ask(cfg, messages);
   const draft = parse(raw);
   if (previous?.length) draft.suitable = true;
-  if (!draft.suitable) return { ...draft, posts: [] };
-  return { ...draft, posts: await finish(cfg, messages, raw, draft.posts, input.transcript) };
-}
-async function polish(cfg, transcript, parts) {
-  const messages = [
-    { role: "system", content: POLISH_SYSTEM },
-    { role: "user", content: polishUser(transcript, parts) }
-  ];
-  const raw = await ask(cfg, messages);
-  const posts = parse(raw).posts;
-  if (!posts.length) throw new Error("Редактура вернула пустую цепочку");
-  return finish(cfg, messages, raw, posts, transcript);
+  if (!draft.suitable) return { ...draft, thought: "", posts: [] };
+  const posts = await finish(cfg, messages, raw, draft.posts, input.transcript);
+  return { ...draft, thought: draft.thought || posts.join("\n\n"), posts };
 }
 async function finish(cfg, messages, raw, posts, transcript) {
   const history = [...messages, { role: "assistant", content: raw }];
   const tells = aiTells(posts, transcript);
   if (tells) {
-    const request = { role: "user", content: `Это выдаёт текст нейросети, убери: ${tells}. Где можно, верни её слова из расшифровки. Ничего не добавляй. Ответ: тот же JSON.` };
+    const request = { role: "user", content: `Это выдаёт текст нейросети, убери: ${tells}. Скажи проще, её словами из расшифровки. Ничего не добавляй. Ответ: тот же JSON.` };
     const again = await ask(cfg, [...history, request]);
     const fixed = parse(again).posts;
     if (fixed.length) {
@@ -801,6 +799,7 @@ function ruDate(day, withYear = false) {
 var ALERT_EVERY_MS = 6 * 3600 * 1e3;
 var MAX_TRIES = 3;
 var PAGES_PER_RUN = 3;
+var REWORK_PER_RUN = 5;
 async function tick(env, now) {
   const cfg = config(env);
   const db = env.DB;
@@ -817,6 +816,7 @@ async function tick(env, now) {
     await step(db, cfg, now, "rewrite", () => finishPendingRewrite(db, cfg, now));
     await step(db, cfg, now, "discover", () => discover(db, cfg));
     await step(db, cfg, now, "process", () => processBatch(db, cfg));
+    await step(db, cfg, now, "rework", () => reworkBatch(db, cfg, now));
     await step(db, cfg, now, "preview", () => ensurePreview(db, cfg, now));
     await step(db, cfg, now, "summary", () => archiveSummary(db, cfg, now));
   } finally {
@@ -897,13 +897,7 @@ async function processBatch(db, cfg) {
         await updatePost(db, row.id, { status: "skipped", reason: "почти нет слов" });
         continue;
       }
-      const draft = await write(cfg, { transcript, caption: row.caption, context: row.context, date: row.posted_at });
-      await updatePost(
-        db,
-        row.id,
-        draft.suitable ? { status: "queued", reason: draft.reason, title: draft.title, parts: draft.posts, version: 1, error: null } : { status: "skipped", reason: draft.reason || "нет законченной мысли", title: draft.title, error: null }
-      );
-      if (draft.suitable) await setState(db, styleKey(row.id), STYLE_VERSION);
+      await redo(db, cfg, { ...row, transcript });
     } catch (e) {
       if (e instanceof SetupError) throw e;
       const tries = row.tries + 1;
@@ -919,30 +913,65 @@ async function ensurePreview(db, cfg, now) {
     const post = await getPost(db, current);
     if (post && (post.status === "queued" || post.status === "publishing")) return;
   }
-  const next = await nextQueued(db);
-  if (!next) {
-    await setState(db, "next_id", null);
+  for (let i = 0; i < 3; i++) {
+    const next = await nextQueued(db);
+    if (!next) {
+      await setState(db, "next_id", null);
+      return;
+    }
+    const post = await freshen(db, cfg, next);
+    if (!post) continue;
+    const day = slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
+    await sendPreview(db, cfg, post, day, now);
+    await setState(db, "next_id", post.id);
+    await setState(db, "next_day", day);
     return;
   }
-  const day = slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
-  await sendPreview(db, cfg, await freshen(db, cfg, next), day, now);
-  await setState(db, "next_id", next.id);
-  await setState(db, "next_day", day);
 }
 var styleKey = (id) => `style:${id}`;
-async function freshen(db, cfg, post) {
-  if (Number(await getState(db, styleKey(post.id))) >= STYLE_VERSION) return post;
-  let parts = post.parts.map(noDashes);
-  if (post.transcript) {
+async function redo(db, cfg, post) {
+  const draft = await write(cfg, { transcript: post.transcript ?? "", caption: post.caption, context: post.context, date: post.posted_at });
+  const patch = draft.suitable ? { status: "queued", reason: draft.reason, title: draft.title, thought: draft.thought, parts: draft.posts, version: post.version + 1, error: null } : { status: "skipped", reason: draft.reason || "нет законченной мысли", title: draft.title, thought: draft.thought || null, parts: [], error: null };
+  await updatePost(db, post.id, patch);
+  await setState(db, styleKey(post.id), STYLE_VERSION);
+  return { ...post, ...patch };
+}
+async function reworkBatch(db, cfg, now) {
+  const nextId = Number(await getState(db, "next_id")) || 0;
+  for (const post of await reworkCandidates(db, STYLE_VERSION, REWORK_PER_RUN, nextId)) {
+    let updated;
     try {
-      parts = await polish(cfg, post.transcript, post.parts);
+      updated = await redo(db, cfg, post);
     } catch (e) {
-      console.error("polish", e instanceof Error ? e.message : e);
+      if (e instanceof SetupError) throw e;
+      await updatePost(db, post.id, { error: e instanceof Error ? e.message : String(e) });
+      await setState(db, styleKey(post.id), STYLE_VERSION);
+      continue;
+    }
+    if (post.id !== nextId || !cfg.ownerChatId) continue;
+    if (updated.status === "queued") {
+      const day = await getState(db, "next_day") || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
+      await send(cfg, cfg.ownerChatId, "✨ Переписала следующий пост по-новому: одна чистая мысль, без лишнего. Старое превью больше не действует, вот новое:");
+      await sendPreview(db, cfg, updated, day, now);
+    } else {
+      await setState(db, "next_id", null);
+      await send(cfg, cfg.ownerChatId, "Следующий пост, переписанный по-новому, оказался без законченной мысли. Убрала его, сейчас пришлю другой.");
     }
   }
-  await updatePost(db, post.id, { parts });
-  await setState(db, styleKey(post.id), STYLE_VERSION);
-  return { ...post, parts };
+}
+async function freshen(db, cfg, post) {
+  if (Number(await getState(db, styleKey(post.id))) >= STYLE_VERSION || !post.transcript) return post;
+  try {
+    const updated = await redo(db, cfg, post);
+    return updated.status === "queued" ? updated : null;
+  } catch (e) {
+    if (e instanceof SetupError) throw e;
+    console.error("freshen", e instanceof Error ? e.message : e);
+    const parts = post.parts.map(noDashes);
+    await updatePost(db, post.id, { parts });
+    await setState(db, styleKey(post.id), STYLE_VERSION);
+    return { ...post, parts };
+  }
 }
 async function sendPreview(db, cfg, post, day, now) {
   const n = post.parts.length;
@@ -1023,8 +1052,8 @@ async function rewrite(db, cfg, postId, version, now) {
     return;
   }
   const draft = await write(cfg, { transcript: post.transcript, caption: post.caption, context: post.context, date: post.posted_at }, post.parts);
-  const updated = { ...post, parts: draft.posts, title: draft.title || post.title, version: post.version + 1 };
-  await updatePost(db, post.id, { parts: updated.parts, title: updated.title, version: updated.version });
+  const updated = { ...post, parts: draft.posts, title: draft.title || post.title, thought: draft.thought || post.thought, version: post.version + 1 };
+  await updatePost(db, post.id, { parts: updated.parts, title: updated.title, thought: updated.thought, version: updated.version });
   await setState(db, "rewrite_pending", null);
   await setState(db, styleKey(post.id), STYLE_VERSION);
   const isNext = Number(await getState(db, "next_id")) === post.id;
@@ -1244,7 +1273,8 @@ function bankPage(posts, channel, filter, key) {
     ...Object.keys(LABEL).filter((s) => total[s]).map((s) => `<a href="?key=${key}&status=${s}"${filter === s ? ' class="on"' : ""}>${LABEL[s]} · ${total[s]}</a>`)
   ].join("");
   const items = shown.map((p) => {
-    const parts = p.parts.length ? `<ol>${p.parts.map((t) => `<li>${esc2(t)}</li>`).join("")}</ol>` : "";
+    const thought = p.thought ? `<p class="thought">${esc2(p.thought)}</p>` : "";
+    const parts = p.parts.length ? `<details${p.thought ? "" : " open"}><summary>цепочка для Threads · ${p.parts.length}</summary><ol>${p.parts.map((t) => `<li>${esc2(t)}</li>`).join("")}</ol></details>` : "";
     const transcript = p.transcript ? `<details><summary>расшифровка</summary><p class="tr">${esc2(p.transcript)}</p></details>` : "";
     const link = p.permalink ? ` · <a href="${esc2(p.permalink)}">в Threads</a>` : "";
     return `<article>
@@ -1256,6 +1286,7 @@ function bankPage(posts, channel, filter, key) {
   ${p.title ? `<h2>${esc2(p.title)}</h2>` : ""}
   ${p.reason ? `<p class="why">${esc2(p.reason)}</p>` : ""}
   ${p.error && p.status !== "published" ? `<p class="err">${esc2(p.error)}</p>` : ""}
+  ${thought}
   ${parts}
   ${transcript}
 </article>`;
@@ -1283,7 +1314,8 @@ function bankPage(posts, channel, filter, key) {
   .err { color: #9a3b3b; font-size: 14px; }
   ol { padding-left: 20px; }
   li { white-space: pre-wrap; margin-bottom: 10px; }
-  details { font-size: 14px; color: #555; }
+  .thought { white-space: pre-wrap; margin: 10px 0; }
+  details { font-size: 14px; color: #555; margin-top: 6px; }
   .tr { white-space: pre-wrap; }
 </style>
 </head>

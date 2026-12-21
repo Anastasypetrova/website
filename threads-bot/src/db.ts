@@ -25,6 +25,8 @@ export interface Post {
   context: string;
   status: Status;
   transcript: string | null;
+  /** The transcript stated as one clean, clear thought. */
+  thought: string | null;
   reason: string | null;
   title: string | null;
   parts: string[];
@@ -70,9 +72,19 @@ const SCHEMA = [
 
 const ready = new WeakSet<D1Database>();
 
+/** Columns added after the first launch; adding one that exists fails, which is fine. */
+const ADDED_COLUMNS = ['ALTER TABLE posts ADD COLUMN thought TEXT'];
+
 export async function ensureSchema(db: D1Database): Promise<void> {
   if (ready.has(db)) return;
   await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+  for (const sql of ADDED_COLUMNS) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      /* already there */
+    }
+  }
   ready.add(db);
 }
 
@@ -95,6 +107,7 @@ function toPost(row: Row): Post {
     context: String(row.context ?? ''),
     status: String(row.status) as Status,
     transcript: (row.transcript as string | null) ?? null,
+    thought: (row.thought as string | null) ?? null,
     reason: (row.reason as string | null) ?? null,
     title: (row.title as string | null) ?? null,
     parts: list(row.parts),
@@ -125,6 +138,26 @@ export async function pendingWork(db: D1Database, limit: number): Promise<Post[]
   const { results } = await db
     .prepare(`SELECT * FROM posts WHERE status = 'new' ORDER BY id LIMIT ?`)
     .bind(limit)
+    .all<Row>();
+  return results.map(toPost);
+}
+
+/**
+ * Posts written under older style rules and not yet out, to be written again
+ * from their transcripts: ready ones and skipped ones alike, since a thought
+ * that was lost in messy speech may come out once it is stated cleanly. The
+ * post she is about to see goes first. Published and rejected ones stay as
+ * they are.
+ */
+export async function reworkCandidates(db: D1Database, styleVersion: number, limit: number, firstId: number): Promise<Post[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT p.* FROM posts p LEFT JOIN state s ON s.key = 'style:' || p.id
+       WHERE p.status IN ('queued', 'skipped') AND p.transcript IS NOT NULL AND length(p.transcript) >= 80
+         AND COALESCE(CAST(s.value AS INTEGER), 0) < ?
+       ORDER BY (p.id = ?) DESC, p.id LIMIT ?`,
+    )
+    .bind(styleVersion, firstId, limit)
     .all<Row>();
   return results.map(toPost);
 }

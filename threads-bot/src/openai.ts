@@ -3,7 +3,7 @@
  * One key for both, the same key the site's forms already use.
  */
 import type { Config } from './env';
-import { MAX_CHARS, MAX_PARTS, MIN_PARTS, POLISH_SYSTEM, TRANSCRIBE_HINT, WRITER_SYSTEM, polishUser, writerUser, type WriterInput } from './prompt';
+import { MAX_CHARS, MAX_PARTS, MIN_PARTS, TRANSCRIBE_HINT, WRITER_SYSTEM, writerUser, type WriterInput } from './prompt';
 import { aiTells, noDashes } from './style';
 
 /**
@@ -42,6 +42,8 @@ export interface Draft {
   suitable: boolean;
   reason: string;
   title: string;
+  /** The voice message stated as one clean, clear thought: what she reads on /bank. */
+  thought: string;
   posts: string[];
 }
 
@@ -69,6 +71,7 @@ function parse(raw: string): Draft {
     suitable: obj.suitable === true,
     reason: String(obj.reason ?? '').trim(),
     title: String(obj.title ?? '').trim(),
+    thought: noDashes(tidy(String(obj.thought ?? ''))),
     posts,
   };
 }
@@ -88,9 +91,10 @@ export function problems(posts: string[]): string {
 type Message = { role: string; content: string };
 
 /**
- * Turns a transcript into a chain, or says it holds no finished thought.
- * The chain then goes through finish(): one pass to remove what gives it away
- * as written by a model, one to fix the length, and the dash guard.
+ * Turns a transcript into a clean thought and a chain, or says it holds no
+ * finished thought. The chain then goes through finish(): one pass to remove
+ * what gives it away as written by a model, one to fix the length, and the
+ * dash guard.
  */
 export async function write(cfg: Config, input: WriterInput, previous?: string[]): Promise<Draft> {
   const messages: Message[] = [
@@ -100,30 +104,16 @@ export async function write(cfg: Config, input: WriterInput, previous?: string[]
   const raw = await ask(cfg, messages);
   const draft = parse(raw);
   if (previous?.length) draft.suitable = true; // a rewrite is never a verdict on the voice message
-  if (!draft.suitable) return { ...draft, posts: [] };
-  return { ...draft, posts: await finish(cfg, messages, raw, draft.posts, input.transcript) };
-}
-
-/**
- * Brings a chain written under older rules to her voice: an edit of the same
- * chain, not a new one. Used once per chain, right before she is shown it.
- */
-export async function polish(cfg: Config, transcript: string, parts: string[]): Promise<string[]> {
-  const messages: Message[] = [
-    { role: 'system', content: POLISH_SYSTEM },
-    { role: 'user', content: polishUser(transcript, parts) },
-  ];
-  const raw = await ask(cfg, messages);
-  const posts = parse(raw).posts;
-  if (!posts.length) throw new Error('Редактура вернула пустую цепочку');
-  return finish(cfg, messages, raw, posts, transcript);
+  if (!draft.suitable) return { ...draft, thought: '', posts: [] };
+  const posts = await finish(cfg, messages, raw, draft.posts, input.transcript);
+  return { ...draft, thought: draft.thought || posts.join('\n\n'), posts };
 }
 
 async function finish(cfg: Config, messages: Message[], raw: string, posts: string[], transcript: string): Promise<string[]> {
   const history = [...messages, { role: 'assistant', content: raw }];
   const tells = aiTells(posts, transcript);
   if (tells) {
-    const request = { role: 'user', content: `Это выдаёт текст нейросети, убери: ${tells}. Где можно, верни её слова из расшифровки. Ничего не добавляй. Ответ: тот же JSON.` };
+    const request = { role: 'user', content: `Это выдаёт текст нейросети, убери: ${tells}. Скажи проще, её словами из расшифровки. Ничего не добавляй. Ответ: тот же JSON.` };
     const again = await ask(cfg, [...history, request]);
     const fixed = parse(again).posts;
     if (fixed.length) {

@@ -28,7 +28,7 @@ export interface Env {
   OPENAI_API?: string;
 }
 
-export const VERSION = '2026-12-17';
+export const VERSION = '2026-12-21';
 
 const DEFAULTS = {
   CHANNEL: 'into_samadhi',

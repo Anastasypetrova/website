@@ -1,5 +1,6 @@
 /**
- * The bank: every voice message the bot found, what it made of it and why.
+ * The bank: every voice message the bot found, what it made of it and why:
+ * the clean thought first, the chain and the raw transcript folded under it.
  * Read-only on purpose — changes go through the bot, where she already is.
  */
 import type { Post, Status } from './db';
@@ -41,8 +42,9 @@ export function bankPage(posts: Post[], channel: string, filter: Status | null, 
 
   const items = shown
     .map((p) => {
+      const thought = p.thought ? `<p class="thought">${esc(p.thought)}</p>` : '';
       const parts = p.parts.length
-        ? `<ol>${p.parts.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`
+        ? `<details${p.thought ? '' : ' open'}><summary>цепочка для Threads · ${p.parts.length}</summary><ol>${p.parts.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></details>`
         : '';
       const transcript = p.transcript
         ? `<details><summary>расшифровка</summary><p class="tr">${esc(p.transcript)}</p></details>`
@@ -57,6 +59,7 @@ export function bankPage(posts: Post[], channel: string, filter: Status | null, 
   ${p.title ? `<h2>${esc(p.title)}</h2>` : ''}
   ${p.reason ? `<p class="why">${esc(p.reason)}</p>` : ''}
   ${p.error && p.status !== 'published' ? `<p class="err">${esc(p.error)}</p>` : ''}
+  ${thought}
   ${parts}
   ${transcript}
 </article>`;
@@ -86,7 +89,8 @@ export function bankPage(posts: Post[], channel: string, filter: Status | null, 
   .err { color: #9a3b3b; font-size: 14px; }
   ol { padding-left: 20px; }
   li { white-space: pre-wrap; margin-bottom: 10px; }
-  details { font-size: 14px; color: #555; }
+  .thought { white-space: pre-wrap; margin: 10px 0; }
+  details { font-size: 14px; color: #555; margin-top: 6px; }
   .tr { white-space: pre-wrap; }
 </style>
 </head>
