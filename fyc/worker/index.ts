@@ -2,6 +2,7 @@ import { HttpError, json, type Env } from './env';
 import { authenticate, media, memberRoutes } from './api';
 import { adminRoutes } from './admin';
 import { handleUpdate, sendReminders, setup } from './bot';
+import { serveStatic } from './static';
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -33,7 +34,7 @@ export default {
         return res || json({ error: 'Не найдено' }, 404);
       }
 
-      return env.ASSETS.fetch(req);
+      return serveStatic(req);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error(e);

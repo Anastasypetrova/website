@@ -100,7 +100,7 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
     return json(rows.results.map((r) => ({
       id: r.id, title: r.title, text: r.text, sec: r.sec, kind: r.kind, tags: JSON.parse(r.tags || '[]'), dur: r.dur, pinned: !!r.pinned,
       url: `${env.CHANNEL_LINK}/${r.id}`,
-      playable: r.kind === 'audio' && (!!r.r2_key || (!!r.file_id && r.file_size <= 20 * 1024 * 1024))
+      playable: r.kind === 'audio' && ((!!r.r2_key && !!env.AUDIO) || (!!r.file_id && r.file_size <= 20 * 1024 * 1024))
     })));
   }
 
@@ -179,7 +179,7 @@ export async function media(env: Env, req: Request, id: number): Promise<Respons
   const uid = await checkMediaToken(env, new URL(req.url).searchParams.get('t') || '');
   if (!uid) return new Response('forbidden', { status: 403 });
   const row = await env.DB.prepare('SELECT file_id, mime, r2_key FROM materials WHERE id = ? AND hidden = 0').bind(id).first<{ file_id: string; mime: string; r2_key: string }>();
-  if (row?.r2_key) return fromBucket(env, req, row.r2_key, row.mime);
+  if (row?.r2_key && env.AUDIO) return fromBucket(env, req, row.r2_key, row.mime);
   if (!row?.file_id) return new Response('not found', { status: 404 });
   const file = await tg<{ file_path: string }>(env, 'getFile', { file_id: row.file_id });
   const headers: Record<string, string> = {};
@@ -198,7 +198,7 @@ export async function media(env: Env, req: Request, id: number): Promise<Respons
 
 /** Old podcasts live in the private R2 bucket. Supports seeking (Range requests). */
 async function fromBucket(env: Env, req: Request, key: string, mime: string): Promise<Response> {
-  const obj = await env.AUDIO.get(key, { range: req.headers });
+  const obj = await env.AUDIO!.get(key, { range: req.headers });
   if (!obj) return new Response('not found', { status: 404 });
   const headers = new Headers();
   obj.writeHttpMetadata(headers);

@@ -1,24 +1,23 @@
 name = "fyc-club"
 main = "worker/index.ts"
 compatibility_date = "2026-08-01"
+workers_dev = true
+preview_urls = false
 
-# The built app (npm run build -> dist) is served by the same worker.
+# The built app (npm run build -> dist) is packed into worker/static.gen.ts and served by the worker itself.
 # /api/* and /bot/* go to the code in worker/, everything else is the app.
-[assets]
-directory = "./dist"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/bot/*"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "fyc"
 # Paste the id that `npx wrangler d1 create fyc` prints.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "870e47cf-2a2f-4c22-8bc2-4362909c32d7"
 
 # Private storage for old podcasts from the channel export (see scripts/upload-audio.mjs).
-[[r2_buckets]]
-binding = "AUDIO"
-bucket_name = "fyc-audio"
+# Turn on R2 in the Cloudflare dashboard first, run `npx wrangler r2 bucket create fyc-audio`, then uncomment.
+# [[r2_buckets]]
+# binding = "AUDIO"
+# bucket_name = "fyc-audio"
 
 # Evening reminder: 17:00 UTC = 20:00 Moscow.
 [triggers]
@@ -32,7 +31,7 @@ CHANNEL_LINK = "https://t.me/c/4402213117"
 # Send /id to the bot to learn yours.
 ADMIN_IDS = ""
 # The address of this worker once deployed, e.g. https://fyc-club.<you>.workers.dev
-APP_URL = ""
+APP_URL = "https://fyc-club.anastasy-petrova.workers.dev"
 # Days and streaks are counted in Moscow time.
 TZ_OFFSET_MIN = "180"
 
