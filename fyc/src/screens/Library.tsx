@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from '../App';
 import { api, type Material, type Me } from '../api';
 import { openLink } from '../tg';
 import { ArtTile, Icon, Loading } from '../ui';
+import { usePlayer } from '../player';
 
 export const SECTIONS = [
   { id: 'podcast', label: 'Подкасты', desc: 'Слушать в дороге, на прогулке, в зале', tile: '#D7E6CF' },
@@ -60,7 +61,7 @@ export function Library({ ctx }: { ctx: Ctx }) {
   if (view.kind === 'item') {
     const m = items.find((i) => i.id === view.id);
     if (!m) return null;
-    return <Item ctx={ctx} m={m} onBack={() => setView(view.from)} />;
+    return <Item ctx={ctx} m={m} list={items.filter((i) => i.sec === m.sec)} onBack={() => setView(view.from)} />;
   }
 
   const back = (
@@ -91,9 +92,10 @@ export function Library({ ctx }: { ctx: Ctx }) {
           <h1>{title}</h1>
           {desc && <p className="sub">{desc}</p>}
         </div>
+        <PlayAll list={list} />
         <section className="col">
           {list.length === 0 && <p className="muted">Здесь пока пусто.</p>}
-          {list.map((m) => <Row key={m.id} m={m} onOpen={() => open(m)} />)}
+          {list.map((m) => <Row key={m.id} m={m} list={list} onOpen={() => open(m)} />)}
         </section>
       </>
     );
@@ -120,7 +122,8 @@ export function Library({ ctx }: { ctx: Ctx }) {
         <section className="col">
           <h2 className="label">Нашлось: {found.length}</h2>
           {found.length === 0 && <p className="muted" style={{ margin: 0 }}>Ничего не нашлось. Анастасия увидит, что ты это искала, и, может, запишет об этом.</p>}
-          {found.map((m) => <Row key={m.id} m={m} onOpen={() => open(m)} />)}
+          <PlayAll list={found} />
+          {found.map((m) => <Row key={m.id} m={m} list={found} onOpen={() => open(m)} />)}
         </section>
       ) : (
         <>
@@ -143,7 +146,8 @@ export function Library({ ctx }: { ctx: Ctx }) {
           {start.length > 0 && (
             <section className="col">
               <h2 className="label">Начни здесь</h2>
-              {start.map((m) => <Row key={m.id} m={m} onOpen={() => open(m)} />)}
+              <PlayAll list={start} />
+              {start.map((m) => <Row key={m.id} m={m} list={start} onOpen={() => open(m)} />)}
             </section>
           )}
 
@@ -167,43 +171,60 @@ export function Library({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function Row({ m, onOpen }: { m: Material; onOpen: () => void }) {
-  const s = secOf(m.sec);
+function PlayAll({ list }: { list: Material[] }) {
+  const player = usePlayer();
+  const playable = list.filter((m) => m.playable && m.kind === 'audio');
+  const audioOnly = list.filter((m) => m.kind === 'audio');
+  if (!playable.length) {
+    return audioOnly.length ? <p className="small muted" style={{ margin: 0 }}>Эти подкасты пока слушаются в канале. Скоро они будут играть прямо здесь.</p> : null;
+  }
+  const n = playable.length;
   return (
-    <button className="list-btn" onClick={onOpen}>
-      <ArtTile art={m.sec} tile={s.tile} size={44} img={32} radius={12} />
-      <div className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <div style={{ fontSize: 15, fontWeight: 400 }}>{m.title}</div>
-        <div className="tiny muted">{s.label}{m.dur ? ' · ' + m.dur : ''}{m.playable ? ' · слушать здесь' : ''}</div>
-      </div>
-      <Icon name="right" size={18} color="var(--muted)" />
+    <button className="btn" onClick={() => player.playList(list.filter((m) => m.kind === 'audio'))}>
+      <Icon name="play" size={18} /> Слушать все · {n}
     </button>
   );
 }
 
-function Item({ ctx, m, onBack }: { ctx: Ctx; m: Material; onBack: () => void }) {
+function Row({ m, list, onOpen }: { m: Material; list: Material[]; onOpen: () => void }) {
+  const s = secOf(m.sec);
+  const player = usePlayer();
+  const isCur = player.current?.id === m.id;
+  return (
+    <div className="list-btn" style={{ padding: 0, gap: 0 }}>
+      <button onClick={onOpen} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 0 12px 14px', minHeight: 64, border: 'none', background: 'transparent', textAlign: 'left' }}>
+        <ArtTile art={m.sec} tile={s.tile} size={44} img={32} radius={12} />
+        <div className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <div style={{ fontSize: 15, fontWeight: isCur ? 500 : 400, color: isCur ? 'var(--accent-text)' : undefined }}>{m.title}</div>
+          <div className="tiny muted">{s.label}{m.dur ? ' · ' + m.dur : ''}{m.kind === 'video' ? ' · видео' : ''}{!m.playable && m.kind !== 'text' ? ' · пока в канале' : ''}</div>
+        </div>
+      </button>
+      {m.playable && m.kind === 'audio' ? (
+        <button className="round-btn" style={{ margin: '0 10px', flex: 'none', width: 44, height: 44, border: 'none', background: isCur && player.playing ? 'var(--accent)' : 'var(--surface2)', color: isCur && player.playing ? '#16111E' : 'var(--text)' }}
+          onClick={() => (isCur ? player.toggle() : player.playList(list.filter((x) => x.kind === 'audio'), m.id))} aria-label={isCur && player.playing ? 'Пауза' : `Слушать: ${m.title}`}>
+          <Icon name={isCur && player.playing ? 'pause' : 'play'} size={18} />
+        </button>
+      ) : (
+        <span style={{ padding: '0 14px', display: 'flex' }}><Icon name="right" size={18} color="var(--muted)" /></span>
+      )}
+    </div>
+  );
+}
+
+function Item({ ctx, m, list, onBack }: { ctx: Ctx; m: Material; list: Material[]; onBack: () => void }) {
   const s = secOf(m.sec);
   const saved = ctx.me.saved.includes(m.id);
-  const audio = useRef<HTMLAudioElement>(null);
-  const reported = useRef(false);
+  const player = usePlayer();
+  const isCur = player.current?.id === m.id;
 
   async function toggleSave() {
     const me = await ctx.run(api<Me>(`/api/saved/${m.id}`, { method: 'POST' }));
     if (me) ctx.setMe(me);
   }
 
-  function opened() {
-    if (reported.current) return;
-    reported.current = true;
+  function openInChannel() {
     api(`/api/plays/${m.id}`, { method: 'POST', body: { finished: false } }).catch(() => {});
-  }
-
-  async function finished() {
-    const r = await api<{ earned: number; me: Me | null }>(`/api/plays/${m.id}`, { method: 'POST', body: { finished: true } }).catch(() => null);
-    if (r?.me) {
-      ctx.setMe(r.me);
-      ctx.toast(`Дослушала! +${r.earned} баллов в Энергию`);
-    }
+    openLink(m.url);
   }
 
   return (
@@ -211,9 +232,23 @@ function Item({ ctx, m, onBack }: { ctx: Ctx; m: Material; onBack: () => void })
       <button className="link-btn row" style={{ fontSize: 15, gap: 4, alignSelf: 'flex-start', minHeight: 44 }} onClick={onBack}>
         <Icon name="back" size={18} /> Назад
       </button>
-      <div style={{ background: s.tile, borderRadius: 28, minHeight: 180, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <img src={`/art/icons/${m.sec === 'text' ? 'text' : m.sec}.svg`} width={120} height={120} alt="" />
-      </div>
+      {m.youtube ? (
+        <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%', borderRadius: 22, overflow: 'hidden', background: '#000' }}>
+          <iframe src={`https://www.youtube-nocookie.com/embed/${m.youtube}?rel=0&modestbranding=1&playsinline=1`} title={m.title}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+            onLoad={() => api(`/api/plays/${m.id}`, { method: 'POST', body: { finished: false } }).catch(() => {})}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }} />
+        </div>
+      ) : m.kind === 'video' && m.playable ? (
+        <video controls playsInline preload="metadata" src={`/api/media/${m.id}?t=${encodeURIComponent(ctx.session.mediaToken)}`}
+          onPlay={() => { player.current && player.playing && player.toggle(); api(`/api/plays/${m.id}`, { method: 'POST', body: { finished: false } }).catch(() => {}); }}
+          onEnded={() => api<{ earned: number; me: Me | null }>(`/api/plays/${m.id}`, { method: 'POST', body: { finished: true } }).then((r) => { if (r.me) { ctx.setMe(r.me); ctx.toast(`Досмотрела! +${r.earned} баллов в Энергию`); } }).catch(() => {})}
+          style={{ width: '100%', maxHeight: 420, borderRadius: 22, background: '#000' }} />
+      ) : (
+        <div style={{ background: s.tile, borderRadius: 28, minHeight: 180, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <img src={`/art/icons/${m.sec === 'text' ? 'text' : m.sec}.svg`} width={120} height={120} alt="" />
+        </div>
+      )}
       <div className="col" style={{ gap: 8 }}>
         <div className="small muted">{s.label}{m.dur ? ' · ' + m.dur : ''}</div>
         <h1 style={{ fontSize: 28 }}>{m.title}</h1>
@@ -221,15 +256,19 @@ function Item({ ctx, m, onBack }: { ctx: Ctx; m: Material; onBack: () => void })
         {m.tags.length > 0 && <div className="chips wrap" style={{ marginTop: 4 }}>{m.tags.map((t) => <span key={t} className="pill" style={{ fontWeight: 400 }}>#{t}</span>)}</div>}
       </div>
 
-      {m.playable && (
-        <audio ref={audio} controls preload="none" src={`/api/media/${m.id}?t=${encodeURIComponent(ctx.session.mediaToken)}`}
-          onPlay={opened} onEnded={finished} style={{ width: '100%' }} />
-      )}
-
       <div className="col">
-        <button className={m.playable ? 'btn ghost' : 'btn'} onClick={() => { opened(); openLink(m.url); }}>
+        {m.playable && m.kind === 'audio' && (
+          <button className="btn" onClick={() => (isCur ? player.toggle() : player.playList(list, m.id))}>
+            <Icon name={isCur && player.playing ? 'pause' : 'play'} size={18} />
+            {isCur && player.playing ? 'Пауза' : 'Слушать'}
+          </button>
+        )}
+        {m.playable ? null : (
+          <p className="small muted" style={{ margin: 0 }}>Этот файл пока слишком большой для приложения, скоро он будет играть здесь.</p>
+        )}
+        <button className={m.playable || m.kind === 'text' ? 'btn ghost' : 'btn'} onClick={openInChannel}>
           <Icon name="external" size={18} />
-          {m.kind === 'audio' ? 'Слушать в канале' : m.kind === 'video' ? 'Смотреть в канале' : 'Читать в канале'}
+          {m.kind === 'audio' ? 'Открыть в канале' : m.kind === 'video' ? 'Смотреть в канале' : 'Читать в канале'}
         </button>
         <button className="btn ghost" onClick={toggleSave} aria-pressed={saved}>
           <Icon name="bookmark" size={18} style={{ fill: saved ? 'currentColor' : 'none' }} />

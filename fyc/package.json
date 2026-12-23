@@ -6,8 +6,8 @@
     "dev": "vite",
     "build": "vite build && node scripts/embed-assets.mjs && tsc -b",
     "worker:dev": "wrangler dev",
-    "db:init": "wrangler d1 execute fyc --remote --file=schema.sql && wrangler d1 execute fyc --remote --file=seed.sql",
-    "db:init:local": "wrangler d1 execute fyc --local --file=schema.sql && wrangler d1 execute fyc --local --file=seed.sql",
+    "db:init": "wrangler d1 execute fyc --remote --file=schema.sql && wrangler d1 execute fyc --remote --file=seed.sql && wrangler d1 execute fyc --remote --file=seed-more.sql && wrangler d1 execute fyc --remote --file=seed-youtube.sql",
+    "db:init:local": "wrangler d1 execute fyc --local --file=schema.sql && wrangler d1 execute fyc --local --file=seed.sql && wrangler d1 execute fyc --local --file=seed-more.sql && wrangler d1 execute fyc --local --file=seed-youtube.sql",
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc -b"
   },

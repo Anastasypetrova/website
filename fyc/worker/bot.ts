@@ -18,14 +18,17 @@ export function parsePost(post: any) {
   const media = post.voice || post.audio || post.video || post.video_note || (post.document && /^(audio|video)\//.test(post.document.mime_type || '') ? post.document : null);
   const isAudio = !!(post.voice || post.audio || (post.document && /^audio\//.test(post.document.mime_type || '')));
   const isVideo = !!media && !isAudio;
-  if (!media && !tags.some((t) => CONTENT_TAGS.has(t))) return null;
+  const hasYt = /(?:youtu\.be\/|youtube\.com\/)/.test(text);
+  if (!media && !hasYt && !tags.some((t) => CONTENT_TAGS.has(t))) return null;
 
+  const yt = text.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/))([\w-]{11})/);
+  const youtube = !media && yt ? yt[1] : '';
   const duration: number = media?.duration || 0;
   let sec = 'podcast';
   if (tags.includes('фильмы')) sec = 'film';
   else if (tags.includes('практика')) sec = 'practice';
   else if (tags.includes('эфиры') || (isVideo && duration >= 1200)) sec = 'live';
-  else if (isVideo) sec = 'practice';
+  else if (isVideo || youtube) sec = 'practice';
   else if (!media) sec = 'text';
 
   const lines = text.replace(/#[\p{L}\d_]+/gu, '').split('\n').map((l) => l.trim()).filter(Boolean);
@@ -41,7 +44,8 @@ export function parsePost(post: any) {
     title,
     text: body,
     sec,
-    kind: isAudio ? 'audio' : isVideo ? 'video' : 'text',
+    kind: isAudio ? 'audio' : isVideo || youtube ? 'video' : 'text',
+    youtube,
     tags: tags.filter((t) => t !== 'практика'),
     dur: formatDuration(duration),
     file_id: isAudio ? media.file_id : '',
@@ -59,12 +63,12 @@ async function saveMaterial(env: Env, post: any, edited: boolean) {
     if (edited) return; // an old post edited: not ours to add silently
     const sort = (await env.DB.prepare('SELECT COALESCE(MIN(sort), 0) - 1 AS s FROM materials').first<{ s: number }>())?.s ?? 0;
     await env.DB.prepare(
-      'INSERT INTO materials (id,title,text,sec,kind,tags,dur,file_id,file_size,mime,pinned,hidden,is_new,posted_at,sort) VALUES (?,?,?,?,?,?,?,?,?,?,0,0,1,?,?)'
-    ).bind(m.id, m.title, m.text, m.sec, m.kind, JSON.stringify(m.tags), m.dur, m.file_id, m.file_size, m.mime, m.posted_at, sort).run();
+      'INSERT INTO materials (id,title,text,sec,kind,tags,dur,file_id,file_size,mime,youtube,pinned,hidden,is_new,posted_at,sort) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0,1,?,?)'
+    ).bind(m.id, m.title, m.text, m.sec, m.kind, JSON.stringify(m.tags), m.dur, m.file_id, m.file_size, m.mime, m.youtube, m.posted_at, sort).run();
   } else if (existing.is_new) {
     // Not yet reviewed in the admin: follow the channel.
-    await env.DB.prepare('UPDATE materials SET title=?, text=?, sec=?, kind=?, tags=?, dur=?, file_id=?, file_size=?, mime=? WHERE id=?')
-      .bind(m.title, m.text, m.sec, m.kind, JSON.stringify(m.tags), m.dur, m.file_id, m.file_size, m.mime, m.id).run();
+    await env.DB.prepare('UPDATE materials SET title=?, text=?, sec=?, kind=?, tags=?, dur=?, file_id=?, file_size=?, mime=?, youtube=? WHERE id=?')
+      .bind(m.title, m.text, m.sec, m.kind, JSON.stringify(m.tags), m.dur, m.file_id, m.file_size, m.mime, m.youtube, m.id).run();
   } else if (m.file_id) {
     // Reviewed by hand: keep her title, sections and tags, refresh only the file.
     await env.DB.prepare('UPDATE materials SET file_id=?, file_size=?, mime=?, dur=? WHERE id=?').bind(m.file_id, m.file_size, m.mime, m.dur, m.id).run();
@@ -149,4 +153,40 @@ export async function sendReminders(env: Env) {
     await new Promise((res) => setTimeout(res, 50));
   }
   return { sent };
+}
+
+/**
+ * Old posts came from the channel export without their files. The bot forwards each post to an admin's
+ * private chat, keeps the file id from the copy and deletes the copy at once. Works only while
+ * "restrict saving content" is off in the channel. Files up to 20 MB can then be played in the app.
+ */
+export async function backfillMedia(env: Env, adminId: number, limit = 20) {
+  const rows = await env.DB.prepare("SELECT id FROM materials WHERE kind IN ('audio', 'video') AND file_id = '' AND r2_key = '' AND youtube = '' AND id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key LIKE 'nofile:%') ORDER BY sort LIMIT ?")
+    .bind(limit).all<{ id: number }>();
+  let done = 0, failed = 0;
+  const errors: string[] = [];
+  for (const { id } of rows.results) {
+    try {
+      const copy = await tg(env, 'forwardMessage', { chat_id: adminId, from_chat_id: env.CHANNEL_ID, message_id: id, disable_notification: true });
+      await tg(env, 'deleteMessage', { chat_id: adminId, message_id: copy.message_id }).catch(() => {});
+      const doc = copy.document && /^(audio|video)\//.test(copy.document.mime_type || '') ? copy.document : null;
+      const media = copy.voice || copy.audio || copy.video || copy.video_note || doc;
+      if (media) {
+        const isAudio = !!(copy.voice || copy.audio || (doc && /^audio\//.test(doc.mime_type)));
+        const mime = media.mime_type || (copy.voice ? 'audio/ogg' : 'video/mp4');
+        await env.DB.prepare("UPDATE materials SET file_id = ?, file_size = ?, mime = ?, kind = ?, dur = CASE WHEN dur = '' THEN ? ELSE dur END WHERE id = ?")
+          .bind(media.file_id, media.file_size || 0, mime, isAudio ? 'audio' : 'video', formatDuration(media.duration || 0), id).run();
+        done++;
+      } else {
+        failed++;
+        await env.DB.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(`nofile:${id}`, String(id)).run();
+      }
+    } catch (e) {
+      failed++;
+      errors.push(`${id}: ${(e as Error).message}`);
+      await env.DB.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(`nofile:${id}`, String(id)).run();
+    }
+  }
+  const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM materials WHERE kind IN ('audio', 'video') AND file_id = '' AND r2_key = '' AND youtube = '' AND id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key LIKE 'nofile:%')").first<{ n: number }>())?.n ?? 0;
+  return { done, failed, left, errors: errors.slice(0, 5) };
 }

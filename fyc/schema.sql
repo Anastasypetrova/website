@@ -69,6 +69,8 @@ CREATE TABLE IF NOT EXISTS materials (
   mime TEXT NOT NULL DEFAULT '',
   -- key of the audio file in the private AUDIO bucket (old podcasts uploaded from the export)
   r2_key TEXT NOT NULL DEFAULT '',
+  -- YouTube video id when the post is a YouTube link: shown in a player inside the app
+  youtube TEXT NOT NULL DEFAULT '',
   pinned INTEGER NOT NULL DEFAULT 0,
   hidden INTEGER NOT NULL DEFAULT 0,
   is_new INTEGER NOT NULL DEFAULT 0,

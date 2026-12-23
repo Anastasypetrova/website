@@ -27,9 +27,6 @@ crons = ["0 17 * * *"]
 # The paid channel. The bot must be an admin there.
 CHANNEL_ID = "-1004402213117"
 CHANNEL_LINK = "https://t.me/c/4402213117"
-# Telegram ids of people who see the admin screens, comma separated.
-# Send /id to the bot to learn yours.
-ADMIN_IDS = ""
 # The address of this worker once deployed, e.g. https://fyc-club.<you>.workers.dev
 APP_URL = "https://fyc-club.anastasy-petrova.workers.dev"
 # Days and streaks are counted in Moscow time.
@@ -38,3 +35,4 @@ TZ_OFFSET_MIN = "180"
 # Secrets: never values here.
 #   npx wrangler secret put BOT_TOKEN        (from @BotFather)
 #   npx wrangler secret put WEBHOOK_SECRET   (any long random string)
+#   npx wrangler secret put ADMIN_IDS        (Telegram ids that see the admin, comma separated; /id in the bot shows yours)

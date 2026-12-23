@@ -1,7 +1,7 @@
 import { HttpError, json, type Env } from './env';
 import { authenticate, media, memberRoutes } from './api';
 import { adminRoutes } from './admin';
-import { handleUpdate, sendReminders, setup } from './bot';
+import { backfillMedia, handleUpdate, sendReminders, setup } from './bot';
 import { serveStatic } from './static';
 
 export default {
@@ -23,6 +23,14 @@ export default {
       if (path === '/api/setup') {
         if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
         return json(await setup(env));
+      }
+
+      // Pull files of old posts: /api/backfill?key=<WEBHOOK_SECRET>. Forwards into the first admin's chat.
+      if (path === '/api/backfill') {
+        if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
+        const admin = Number((env.ADMIN_IDS || '').split(',')[0]);
+        if (!admin) return json({ error: 'ADMIN_IDS is empty' }, 400);
+        return json(await backfillMedia(env, admin, Number(url.searchParams.get('n')) || 20));
       }
 
       const mm = path.match(/^\/api\/media\/(\d+)$/);

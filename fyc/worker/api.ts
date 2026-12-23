@@ -96,11 +96,11 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
   }
 
   if (path === '/api/library' && m === 'GET') {
-    const rows = await env.DB.prepare('SELECT id, title, text, sec, kind, tags, dur, file_id, file_size, r2_key, pinned, posted_at FROM materials WHERE hidden = 0 ORDER BY sort, id DESC').all<any>();
+    const rows = await env.DB.prepare('SELECT id, title, text, sec, kind, tags, dur, file_id, file_size, r2_key, youtube, pinned, posted_at FROM materials WHERE hidden = 0 ORDER BY sort, id DESC').all<any>();
     return json(rows.results.map((r) => ({
       id: r.id, title: r.title, text: r.text, sec: r.sec, kind: r.kind, tags: JSON.parse(r.tags || '[]'), dur: r.dur, pinned: !!r.pinned,
-      url: `${env.CHANNEL_LINK}/${r.id}`,
-      playable: r.kind === 'audio' && ((!!r.r2_key && !!env.AUDIO) || (!!r.file_id && r.file_size <= 20 * 1024 * 1024))
+      url: `${env.CHANNEL_LINK}/${r.id}`, youtube: r.youtube || '',
+      playable: !!r.youtube || (r.kind === 'audio' || r.kind === 'video') && ((!!r.r2_key && !!env.AUDIO) || (!!r.file_id && r.file_size <= 20 * 1024 * 1024))
     })));
   }
 
@@ -191,7 +191,7 @@ export async function media(env: Env, req: Request, id: number): Promise<Respons
     const v = upstream.headers.get(h);
     if (v) out.set(h, v);
   }
-  out.set('content-type', row.mime || upstream.headers.get('content-type') || 'audio/mpeg');
+  out.set('content-type', row.mime || upstream.headers.get('content-type') || 'application/octet-stream');
   out.set('cache-control', 'private, max-age=3600');
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }

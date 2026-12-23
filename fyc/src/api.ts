@@ -20,7 +20,7 @@ export interface Session {
   user: { id: number; firstName: string; photo: string }; admin: boolean; mediaToken: string; channelLink: string; groups: Group[]; me: Me;
 }
 export interface Material {
-  id: number; title: string; text: string; sec: string; kind: string; tags: string[]; dur: string; pinned: boolean; url: string; playable: boolean;
+  id: number; title: string; text: string; sec: string; kind: string; tags: string[]; dur: string; pinned: boolean; url: string; playable: boolean; youtube: string;
 }
 export interface ChatMsg { id: number; mine: boolean; author: string; photo: string; isAuthor: boolean; text: string; at: number; quote: string }
 

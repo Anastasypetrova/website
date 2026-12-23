@@ -10,6 +10,7 @@ import { Chat } from './screens/Chat';
 import { Groups } from './screens/Groups';
 import { Profile } from './screens/Profile';
 import { Admin } from './screens/Admin';
+import { MiniPlayer, PlayerProvider } from './player';
 
 export type Tab = 'home' | 'challenges' | 'library' | 'chat' | 'groups' | 'profile' | 'admin';
 
@@ -116,6 +117,7 @@ export function App() {
   const initial = (session.user.firstName || '?').slice(0, 1).toUpperCase();
 
   return (
+    <PlayerProvider mediaToken={session.mediaToken} onEarned={(m, p) => { setMe(m); toast(`Дослушала! +${p} баллов в Энергию`); }}>
     <div className="app">
       <header className="top">
         <div className="brand">
@@ -144,6 +146,7 @@ export function App() {
             {tab === 'groups' && <Groups ctx={ctx} />}
             {tab === 'profile' && <Profile ctx={ctx} onBack={() => setTab(back)} />}
           </main>
+          <MiniPlayer />
           <nav className="nav">
             {NAV.map((n) => (
               <button key={n.id} className={tab === n.id ? 'on' : ''} onClick={() => go(n.id)} aria-current={tab === n.id ? 'page' : undefined}>
@@ -156,5 +159,6 @@ export function App() {
       )}
       {toastText && <div className="toast" role="status">{toastText}</div>}
     </div>
+    </PlayerProvider>
   );
 }
