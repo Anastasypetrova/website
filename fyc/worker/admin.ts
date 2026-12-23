@@ -1,6 +1,5 @@
 import { addDays, DIRS, HttpError, dayOf, json, now, type Env } from './env';
 import { DIR_LABEL, streakFrom } from './game';
-import { backfillAudio } from './bot';
 import type { Session } from './api';
 
 const body = async (req: Request) => ((await req.json().catch(() => ({}))) || {}) as any;
@@ -72,12 +71,12 @@ export async function adminRoutes(env: Env, req: Request, path: string, s: Sessi
   }
 
   if (path === '/api/admin/materials' && m === 'GET') {
-    const rows = await DB.prepare('SELECT id, title, text, sec, kind, tags, dur, file_id, pinned, hidden, is_new, posted_at FROM materials ORDER BY is_new DESC, sort, id DESC').all<any>();
+    const rows = await DB.prepare('SELECT id, title, text, sec, kind, tags, dur, file_id, r2_key, pinned, hidden, is_new, posted_at FROM materials ORDER BY is_new DESC, sort, id DESC').all<any>();
     const plays = await DB.prepare('SELECT material_id, COUNT(*) AS opens, SUM(finished) AS fin FROM plays GROUP BY material_id').all<{ material_id: number; opens: number; fin: number }>();
     const pm = new Map(plays.results.map((p) => [p.material_id, p]));
     return json(rows.results.map((r) => ({
       id: r.id, title: r.title, text: r.text, sec: r.sec, kind: r.kind, tags: JSON.parse(r.tags || '[]'), dur: r.dur,
-      hasFile: !!r.file_id, pinned: !!r.pinned, hidden: !!r.hidden, isNew: !!r.is_new, postedAt: r.posted_at,
+      hasFile: !!(r.file_id || r.r2_key), pinned: !!r.pinned, hidden: !!r.hidden, isNew: !!r.is_new, postedAt: r.posted_at,
       opens: pm.get(r.id)?.opens || 0, finished: pm.get(r.id)?.fin || 0, url: `${env.CHANNEL_LINK}/${r.id}`
     })));
   }
@@ -90,10 +89,6 @@ export async function adminRoutes(env: Env, req: Request, path: string, s: Sessi
     await DB.prepare('UPDATE materials SET title = ?, text = ?, sec = ?, tags = ?, pinned = ?, hidden = ?, is_new = 0 WHERE id = ?')
       .bind(String(b.title || '').slice(0, 120), String(b.text || '').slice(0, 1000), sec, JSON.stringify(tags), b.pinned ? 1 : 0, b.hidden ? 1 : 0, Number(mt[1])).run();
     return json({ ok: true });
-  }
-
-  if (path === '/api/admin/backfill-audio' && m === 'POST') {
-    return json(await backfillAudio(env, s.user.id));
   }
 
   if (path === '/api/admin/challenges' && m === 'GET') {

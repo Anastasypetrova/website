@@ -183,7 +183,6 @@ function Content({ ctx }: { ctx: Ctx }) {
   const [filter, setFilter] = useState('all');
   const [edit, setEdit] = useState<AMat | null>(null);
   const [q, setQ] = useState('');
-  const [busy, setBusy] = useState(false);
 
   if (!list) return <Loading />;
   if (edit) return <EditMat ctx={ctx} m={edit} onDone={() => { setEdit(null); reload(); }} />;
@@ -197,16 +196,6 @@ function Content({ ctx }: { ctx: Ctx }) {
   const shown = list.filter((m) => (filter === 'all' || (filter === 'notag' ? !m.tags.length : m.sec === filter)) && (!s || m.title.toLowerCase().includes(s)));
   const noAudio = list.filter((m) => m.kind === 'audio' && !m.hasFile).length;
 
-  async function backfill() {
-    setBusy(true);
-    const r = await ctx.run(api<{ done: number; failed: number; left: number; errors: string[] }>('/api/admin/backfill-audio', { method: 'POST' }));
-    setBusy(false);
-    if (r) {
-      ctx.toast(r.errors.length ? `Не вышло: ${r.errors[0]}` : `Готово: ${r.done}. Осталось: ${r.left}`);
-      reload();
-    }
-  }
-
   return (
     <>
       <div>
@@ -219,8 +208,7 @@ function Content({ ctx }: { ctx: Ctx }) {
       </div>
       {noAudio > 0 && (
         <div className="card">
-          <span className="small">Старых подкастов без звука в приложении: <b>{noAudio}</b>. Бот может подтянуть их из канала, тогда их можно будет слушать прямо здесь.</span>
-          <button className="btn ghost small" onClick={backfill} disabled={busy}>{busy ? 'Подтягиваю…' : 'Подтянуть звук (по 15 штук)'}</button>
+          <span className="small">Старых подкастов без звука: <b>{noAudio}</b>. Они открываются в канале. Чтобы их можно было слушать прямо здесь, нужна выгрузка канала со звуком из Telegram Desktop.</span>
         </div>
       )}
       <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти по названию" aria-label="Найти материал" />

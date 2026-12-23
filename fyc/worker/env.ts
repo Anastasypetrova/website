@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  AUDIO: R2Bucket;
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
   CHANNEL_ID: string;

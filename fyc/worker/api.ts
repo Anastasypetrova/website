@@ -96,11 +96,11 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
   }
 
   if (path === '/api/library' && m === 'GET') {
-    const rows = await env.DB.prepare('SELECT id, title, text, sec, kind, tags, dur, file_id, file_size, pinned, posted_at FROM materials WHERE hidden = 0 ORDER BY sort, id DESC').all<any>();
+    const rows = await env.DB.prepare('SELECT id, title, text, sec, kind, tags, dur, file_id, file_size, r2_key, pinned, posted_at FROM materials WHERE hidden = 0 ORDER BY sort, id DESC').all<any>();
     return json(rows.results.map((r) => ({
       id: r.id, title: r.title, text: r.text, sec: r.sec, kind: r.kind, tags: JSON.parse(r.tags || '[]'), dur: r.dur, pinned: !!r.pinned,
       url: `${env.CHANNEL_LINK}/${r.id}`,
-      playable: r.kind === 'audio' && !!r.file_id && r.file_size <= 20 * 1024 * 1024
+      playable: r.kind === 'audio' && (!!r.r2_key || (!!r.file_id && r.file_size <= 20 * 1024 * 1024))
     })));
   }
 
@@ -178,7 +178,8 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
 export async function media(env: Env, req: Request, id: number): Promise<Response> {
   const uid = await checkMediaToken(env, new URL(req.url).searchParams.get('t') || '');
   if (!uid) return new Response('forbidden', { status: 403 });
-  const row = await env.DB.prepare('SELECT file_id, mime FROM materials WHERE id = ? AND hidden = 0').bind(id).first<{ file_id: string; mime: string }>();
+  const row = await env.DB.prepare('SELECT file_id, mime, r2_key FROM materials WHERE id = ? AND hidden = 0').bind(id).first<{ file_id: string; mime: string; r2_key: string }>();
+  if (row?.r2_key) return fromBucket(env, req, row.r2_key, row.mime);
   if (!row?.file_id) return new Response('not found', { status: 404 });
   const file = await tg<{ file_path: string }>(env, 'getFile', { file_id: row.file_id });
   const headers: Record<string, string> = {};
@@ -193,6 +194,26 @@ export async function media(env: Env, req: Request, id: number): Promise<Respons
   out.set('content-type', row.mime || upstream.headers.get('content-type') || 'audio/mpeg');
   out.set('cache-control', 'private, max-age=3600');
   return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
+/** Old podcasts live in the private R2 bucket. Supports seeking (Range requests). */
+async function fromBucket(env: Env, req: Request, key: string, mime: string): Promise<Response> {
+  const obj = await env.AUDIO.get(key, { range: req.headers });
+  if (!obj) return new Response('not found', { status: 404 });
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set('content-type', mime || headers.get('content-type') || 'audio/ogg');
+  headers.set('accept-ranges', 'bytes');
+  headers.set('cache-control', 'private, max-age=3600');
+  const r = obj.range as { offset?: number; length?: number } | undefined;
+  if (req.headers.get('range') && r && r.offset !== undefined) {
+    const len = r.length ?? obj.size - r.offset;
+    headers.set('content-range', `bytes ${r.offset}-${r.offset + len - 1}/${obj.size}`);
+    headers.set('content-length', String(len));
+    return new Response('body' in obj ? obj.body : null, { status: 206, headers });
+  }
+  headers.set('content-length', String(obj.size));
+  return new Response('body' in obj ? obj.body : null, { headers });
 }
 
 export { tg };

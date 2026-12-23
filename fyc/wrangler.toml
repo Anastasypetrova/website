@@ -15,6 +15,11 @@ database_name = "fyc"
 # Paste the id that `npx wrangler d1 create fyc` prints.
 database_id = "00000000-0000-0000-0000-000000000000"
 
+# Private storage for old podcasts from the channel export (see scripts/upload-audio.mjs).
+[[r2_buckets]]
+binding = "AUDIO"
+bucket_name = "fyc-audio"
+
 # Evening reminder: 17:00 UTC = 20:00 Moscow.
 [triggers]
 crons = ["0 17 * * *"]

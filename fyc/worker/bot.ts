@@ -1,4 +1,4 @@
-import { dayOf, isAdmin, now, type Env } from './env';
+import { dayOf, now, type Env } from './env';
 import { tg } from './telegram';
 
 /** Hashtags that mark a text post as library material. Posts with audio or video are always taken. */
@@ -149,32 +149,4 @@ export async function sendReminders(env: Env) {
     await new Promise((res) => setTimeout(res, 50));
   }
   return { sent };
-}
-
-/**
- * Old posts came from the export without their audio. The bot forwards each to an admin's private chat,
- * reads the file id from the copy and deletes the copy. Fails when the channel forbids forwarding.
- */
-export async function backfillAudio(env: Env, adminId: number, limit = 15) {
-  if (!isAdmin(env, adminId)) return { done: 0, failed: 0 };
-  const rows = await env.DB.prepare("SELECT id FROM materials WHERE kind = 'audio' AND file_id = '' ORDER BY sort LIMIT ?").bind(limit).all<{ id: number }>();
-  let done = 0, failed = 0;
-  const errors: string[] = [];
-  for (const { id } of rows.results) {
-    try {
-      const copy = await tg(env, 'forwardMessage', { chat_id: adminId, from_chat_id: env.CHANNEL_ID, message_id: id, disable_notification: true });
-      const media = copy.voice || copy.audio || (copy.document && /^audio\//.test(copy.document.mime_type || '') ? copy.document : null);
-      if (media) {
-        await env.DB.prepare('UPDATE materials SET file_id=?, file_size=?, mime=?, dur=CASE WHEN dur = \'\' THEN ? ELSE dur END WHERE id=?')
-          .bind(media.file_id, media.file_size || 0, media.mime_type || 'audio/ogg', formatDuration(media.duration || 0), id).run();
-        done++;
-      } else failed++;
-      await tg(env, 'deleteMessage', { chat_id: adminId, message_id: copy.message_id }).catch(() => {});
-    } catch (e) {
-      failed++;
-      errors.push(`${id}: ${(e as Error).message}`);
-    }
-  }
-  const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM materials WHERE kind = 'audio' AND file_id = ''").first<{ n: number }>())?.n ?? 0;
-  return { done, failed, left, errors: errors.slice(0, 3) };
 }

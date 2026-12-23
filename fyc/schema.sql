@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS materials (
   file_id TEXT NOT NULL DEFAULT '',
   file_size INTEGER NOT NULL DEFAULT 0,
   mime TEXT NOT NULL DEFAULT '',
+  -- key of the audio file in the private AUDIO bucket (old podcasts uploaded from the export)
+  r2_key TEXT NOT NULL DEFAULT '',
   pinned INTEGER NOT NULL DEFAULT 0,
   hidden INTEGER NOT NULL DEFAULT 0,
   is_new INTEGER NOT NULL DEFAULT 0,
