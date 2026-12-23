@@ -1,0 +1,36 @@
+name = "fyc-club"
+main = "worker/index.ts"
+compatibility_date = "2026-08-01"
+
+# The built app (npm run build -> dist) is served by the same worker.
+# /api/* and /bot/* go to the code in worker/, everything else is the app.
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/bot/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fyc"
+# Paste the id that `npx wrangler d1 create fyc` prints.
+database_id = "00000000-0000-0000-0000-000000000000"
+
+# Evening reminder: 17:00 UTC = 20:00 Moscow.
+[triggers]
+crons = ["0 17 * * *"]
+
+[vars]
+# The paid channel. The bot must be an admin there.
+CHANNEL_ID = "-1004402213117"
+CHANNEL_LINK = "https://t.me/c/4402213117"
+# Telegram ids of people who see the admin screens, comma separated.
+# Send /id to the bot to learn yours.
+ADMIN_IDS = ""
+# The address of this worker once deployed, e.g. https://fyc-club.<you>.workers.dev
+APP_URL = ""
+# Days and streaks are counted in Moscow time.
+TZ_OFFSET_MIN = "180"
+
+# Secrets: never values here.
+#   npx wrangler secret put BOT_TOKEN        (from @BotFather)
+#   npx wrangler secret put WEBHOOK_SECRET   (any long random string)

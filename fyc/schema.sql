@@ -1,0 +1,132 @@
+-- Forever Young Club mini app: database schema (Cloudflare D1 / SQLite).
+-- Safe to run again: every table is created only if missing.
+
+-- One row per person who opened the app. id is the Telegram user id.
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  first_name TEXT NOT NULL DEFAULT '',
+  last_name TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  photo_url TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  member_ok INTEGER NOT NULL DEFAULT 0,
+  member_checked_at INTEGER NOT NULL DEFAULT 0,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  remind INTEGER NOT NULL DEFAULT 1
+);
+
+-- Every point a person earns. dir is one of train, food, care, energy.
+-- source: action (button on the home screen), challenge (daily check), listen (finished a material).
+CREATE TABLE IF NOT EXISTS logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  dir TEXT NOT NULL,
+  points INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  ref TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS logs_user_day ON logs (user_id, day);
+CREATE INDEX IF NOT EXISTS logs_day ON logs (day);
+
+CREATE TABLE IF NOT EXISTS challenges (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  rule TEXT NOT NULL DEFAULT '',
+  task TEXT NOT NULL DEFAULT '',
+  days INTEGER NOT NULL DEFAULT 0,
+  dir TEXT NOT NULL DEFAULT 'train',
+  points INTEGER NOT NULL DEFAULT 10,
+  group_url TEXT NOT NULL DEFAULT '',
+  art TEXT NOT NULL DEFAULT 'daily',
+  tile TEXT NOT NULL DEFAULT '#F6CDB8',
+  open INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memberships (
+  user_id INTEGER NOT NULL,
+  challenge_id TEXT NOT NULL,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, challenge_id)
+);
+
+-- Library. id is the channel post id, so the "open in channel" link is always known.
+-- sec: podcast, live, practice, film, text.  tags: JSON array of hashtags without #.
+CREATE TABLE IF NOT EXISTS materials (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  sec TEXT NOT NULL DEFAULT 'podcast',
+  kind TEXT NOT NULL DEFAULT 'text',
+  tags TEXT NOT NULL DEFAULT '[]',
+  dur TEXT NOT NULL DEFAULT '',
+  file_id TEXT NOT NULL DEFAULT '',
+  file_size INTEGER NOT NULL DEFAULT 0,
+  mime TEXT NOT NULL DEFAULT '',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  is_new INTEGER NOT NULL DEFAULT 0,
+  posted_at INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS saved (
+  user_id INTEGER NOT NULL,
+  material_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, material_id)
+);
+
+CREATE TABLE IF NOT EXISTS plays (
+  user_id INTEGER NOT NULL,
+  material_id INTEGER NOT NULL,
+  opened_at INTEGER NOT NULL,
+  finished INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, material_id)
+);
+
+CREATE TABLE IF NOT EXISTS search_misses (
+  q TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  reply_to INTEGER,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  reviewed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS messages_created ON messages (created_at);
+
+CREATE TABLE IF NOT EXISTS reports (
+  message_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+);
+
+-- Joins and leaves of the paid channel, from the bot's chat_member updates.
+CREATE TABLE IF NOT EXISTS member_events (
+  user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Who opened the app on which day (for the "заходили в приложение" chart).
+CREATE TABLE IF NOT EXISTS visits (
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  PRIMARY KEY (user_id, day)
+);
