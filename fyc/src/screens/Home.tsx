@@ -4,6 +4,7 @@ import { api, plural, type Dir, type Me } from '../api';
 import { STONE_ART } from '../art';
 import { haptic } from '../tg';
 import { dirColor, dirInk, Icon } from '../ui';
+import { DirSheet } from './Guide';
 
 const ACTIONS: { dir: Dir; label: string }[] = [
   { dir: 'train', label: 'Тренировки' },
@@ -29,6 +30,7 @@ export function StoneRing({ me, size = 124 }: { me: Me; size?: number }) {
 export function Home({ ctx }: { ctx: Ctx }) {
   const { me, setMe, session, run, go } = ctx;
   const [busy, setBusy] = useState<string>('');
+  const [sheet, setSheet] = useState<Dir | null>(null);
   const left = me.next ? me.next.at - me.total : 0;
 
   async function log(dir: Dir) {
@@ -62,7 +64,11 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <p className="sub">{me.actionsToday ? `Действий сегодня: ${me.actionsToday}` : 'Сегодня пока ничего не отмечено'}</p>
       </div>
 
-      <section className="card big">
+      <section className="card big" style={{ position: 'relative' }}>
+        <button className="round-btn" onClick={() => ctx.openGuide()} aria-label="Как растёт камень"
+          style={{ position: 'absolute', top: 10, right: 10, width: 40, height: 40, border: 'none', color: 'var(--muted)' }}>
+          <Icon name="help" size={20} />
+        </button>
         <div className="row" style={{ gap: 18 }}>
           <StoneRing me={me} />
           <div className="col" style={{ gap: 6, minWidth: 0 }}>
@@ -131,19 +137,26 @@ export function Home({ ctx }: { ctx: Ctx }) {
           <h2>Отметить действие</h2>
           <span className="small muted">+10 баллов</span>
         </div>
+        <p className="small muted" style={{ margin: '-4px 0 0' }}>Сделала — нажми. Сомневаешься — загляни в «?»</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
           {ACTIONS.map((a) => {
             const n = me.todayCounts[a.dir];
             const full = n >= ACTION_LIMIT;
             return (
-              <button key={a.dir} onClick={() => log(a.dir)} disabled={full || busy === a.dir}
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, minHeight: 112, padding: 14, border: 'none', borderRadius: 20, background: 'var(--surface)', textAlign: 'left', opacity: full ? 0.6 : 1 }}>
-                <div style={{ width: 40, height: 40, borderRadius: 12, background: dirColor(a.dir), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Icon name={a.dir} color="#16111E" />
-                </div>
-                <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.25 }}>{a.label}</div>
-                <div className="tiny muted" style={{ marginTop: -6 }}>{full ? 'На сегодня всё' : `Сегодня: ${n}`}</div>
-              </button>
+              <div key={a.dir} style={{ position: 'relative' }}>
+                <button onClick={() => log(a.dir)} disabled={full || busy === a.dir}
+                  style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, minHeight: 112, padding: 14, border: 'none', borderRadius: 20, background: 'var(--surface)', textAlign: 'left', opacity: full ? 0.6 : 1 }}>
+                  <div style={{ width: 40, height: 40, borderRadius: 12, background: dirColor(a.dir), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name={a.dir} color="#16111E" />
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.25, paddingRight: 8 }}>{a.label}</div>
+                  <div className="tiny muted" style={{ marginTop: -6 }}>{full ? 'На сегодня всё' : `Сегодня: ${n}`}</div>
+                </button>
+                <button onClick={() => setSheet(a.dir)} aria-label={`Что считается: ${a.label}`}
+                  style={{ position: 'absolute', top: 6, right: 6, width: 40, height: 40, border: 'none', background: 'transparent', color: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="help" size={18} />
+                </button>
+              </div>
             );
           })}
         </div>
@@ -168,6 +181,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
           </button>
         ))}
       </section>
+      {sheet && <DirSheet dir={sheet} onClose={() => setSheet(null)} />}
     </>
   );
 }

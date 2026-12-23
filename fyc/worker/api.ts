@@ -121,7 +121,7 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
     await env.DB.prepare('INSERT INTO plays (user_id, material_id, opened_at, finished) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET finished = MAX(finished, excluded.finished)')
       .bind(uid, id, now(), finished ? 1 : 0).run();
     let earned = 0;
-    if (finished && !prev?.finished) {
+    if (LISTEN_POINTS > 0 && finished && !prev?.finished) {
       await env.DB.prepare("INSERT INTO logs (user_id, day, dir, points, source, ref, created_at) VALUES (?, ?, 'energy', ?, 'listen', ?, ?)").bind(uid, today, LISTEN_POINTS, String(id), now()).run();
       earned = LISTEN_POINTS;
     }

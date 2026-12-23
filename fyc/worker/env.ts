@@ -20,7 +20,7 @@ export type Dir = (typeof DIRS)[number];
 export const ACTION_POINTS = 10;
 export const ACTION_DAILY_LIMIT = 3;
 /** Points for finishing a podcast or practice inside the app (once per material). */
-export const LISTEN_POINTS = 10;
+export const LISTEN_POINTS = 0; // listening is not an action: no points (decided 23.12.2026)
 
 /** The stones a member collects: points needed for each. Pictures live in public/art/stones. */
 export const STONES = [

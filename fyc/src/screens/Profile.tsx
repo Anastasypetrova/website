@@ -42,6 +42,20 @@ export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
         </button>
       )}
 
+      <button className="list-btn" onClick={() => ctx.openGuide()}>
+        <Icon name="help" size={22} color="var(--accent-text)" />
+        <div className="col" style={{ flex: 1, gap: 2 }}>
+          <span className="b">Как тут всё устроено</span>
+          <span className="tiny muted">Что отмечать, как растёт камень, как слушать</span>
+        </div>
+        <Icon name="right" size={18} color="var(--muted)" />
+      </button>
+      <button className="list-btn" onClick={() => { localStorage.removeItem('fyc-welcomed'); location.reload(); }}>
+        <Icon name="home" size={22} color="var(--accent-text)" />
+        <span className="b" style={{ flex: 1 }}>Показать приветствие ещё раз</span>
+        <Icon name="right" size={18} color="var(--muted)" />
+      </button>
+
       <section className="col">
         <h2 className="label">Связь с Анастасией</h2>
         <AskCard ctx={ctx} />

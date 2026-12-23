@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, type Me, type Session } from './api';
+import { api, ApiError, type Dir, type Me, type Session } from './api';
 import { AVATAR } from './art';
 import { setChrome, webApp } from './tg';
 import { Icon, ICONS, Loading } from './ui';
@@ -11,13 +11,14 @@ import { Groups } from './screens/Groups';
 import { Profile } from './screens/Profile';
 import { Admin } from './screens/Admin';
 import { MiniPlayer, PlayerProvider } from './player';
+import { Welcome } from './screens/Guide';
 
 export type Tab = 'home' | 'challenges' | 'library' | 'chat' | 'groups' | 'profile' | 'admin';
 
 const NAV: { id: Tab; label: string; icon: keyof typeof ICONS }[] = [
   { id: 'home', label: 'Главная', icon: 'home' },
-  { id: 'challenges', label: 'Челленджи', icon: 'flame' },
   { id: 'library', label: 'Библиотека', icon: 'book' },
+  { id: 'challenges', label: 'Челленджи', icon: 'flame' },
   { id: 'chat', label: 'Чат', icon: 'chat' },
   { id: 'groups', label: 'Общение', icon: 'people' }
 ];
@@ -28,6 +29,8 @@ export interface Ctx {
   setMe: (m: Me) => void;
   toast: (t: string) => void;
   go: (t: Tab) => void;
+  /** Open the library with the «Как тут всё устроено» block expanded, optionally at one direction. */
+  openGuide: (dir?: Dir) => void;
   /** Run an API call, show its error as a toast, return null on failure. */
   run: <T>(p: Promise<T>) => Promise<T | null>;
 }
@@ -42,6 +45,8 @@ export function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [back, setBack] = useState<Tab>('home');
   const [toastText, setToastText] = useState('');
+  const [welcome, setWelcome] = useState(() => !localStorage.getItem('fyc-welcomed'));
+  const [guide, setGuide] = useState<{ dir?: Dir; n: number } | null>(null);
   const timer = useRef<number>(0);
 
   useEffect(() => {
@@ -113,7 +118,11 @@ export function App() {
   }
   if (!session || !me) return <div className="app"><Loading /></div>;
 
-  const ctx: Ctx = { session, me, setMe, toast, go, run };
+  const openGuide = (dir?: Dir) => {
+    setGuide({ dir, n: Date.now() });
+    go('library');
+  };
+  const ctx: Ctx = { session, me, setMe, toast, go, run, openGuide };
   const initial = (session.user.firstName || '?').slice(0, 1).toUpperCase();
 
   return (
@@ -141,7 +150,7 @@ export function App() {
           <main className="scroll">
             {tab === 'home' && <Home ctx={ctx} />}
             {tab === 'challenges' && <Challenges ctx={ctx} />}
-            {tab === 'library' && <Library ctx={ctx} />}
+            {tab === 'library' && <Library ctx={ctx} guide={guide} key={guide?.n || 0} onGuideShown={() => setGuide(null)} />}
             {tab === 'chat' && <Chat ctx={ctx} />}
             {tab === 'groups' && <Groups ctx={ctx} />}
             {tab === 'profile' && <Profile ctx={ctx} onBack={() => setTab(back)} />}
@@ -158,6 +167,7 @@ export function App() {
         </>
       )}
       {toastText && <div className="toast" role="status">{toastText}</div>}
+      {welcome && <Welcome onDone={() => { localStorage.setItem('fyc-welcomed', '1'); setWelcome(false); }} />}
     </div>
     </PlayerProvider>
   );
