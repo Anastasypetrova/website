@@ -7,3 +7,5 @@ UPDATE materials SET youtube='v9UdhEWuy_A', kind='video' WHERE id=179;
 UPDATE materials SET youtube='mj9mzuFBWDQ', kind='video' WHERE id=235;
 UPDATE materials SET youtube='YO5ldncrw9A', kind='video' WHERE id=257;
 UPDATE materials SET youtube='C9AbUXgO6-Y', kind='video' WHERE id=271;
+-- Big videos moved to unlisted YouTube (24.12.2026)
+UPDATE materials SET youtube='Y-9mFJwo8Uk', title='Нестарение и вечная молодость' WHERE id=12; UPDATE materials SET youtube='iA338v0ubis', title='EMDR: инструкция и практика' WHERE id=259;
