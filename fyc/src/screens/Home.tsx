@@ -64,6 +64,11 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <p className="sub">{me.actionsToday ? `Действий сегодня: ${me.actionsToday}` : 'Сегодня пока ничего не отмечено'}</p>
       </div>
 
+      <button onClick={() => ctx.openGuide()} className="row"
+        style={{ alignSelf: 'flex-start', gap: 8, minHeight: 40, padding: '0 14px 0 10px', marginTop: -10, borderRadius: 999, border: 'none', background: 'var(--pill-bg)', color: 'var(--accent-text)', fontSize: 14, fontWeight: 500 }}>
+        <Icon name="help" size={18} /> Как тут всё устроено
+      </button>
+
       <section className="card big" style={{ position: 'relative' }}>
         <button className="round-btn" onClick={() => ctx.openGuide()} aria-label="Как растёт камень"
           style={{ position: 'absolute', top: 10, right: 10, width: 40, height: 40, border: 'none', color: 'var(--muted)' }}>
