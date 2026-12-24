@@ -33,6 +33,30 @@ export default {
         return json(await backfillMedia(env, admin, Number(url.searchParams.get('n')) || 20));
       }
 
+      // Attach a smaller copy of a big file to an old post: POST /api/upload?key=<WEBHOOK_SECRET>&id=<post>&name=<file>
+      // The bot sends it silently to the first admin, keeps Telegram's file id and deletes the message.
+      if (path === '/api/upload' && req.method === 'POST') {
+        if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
+        const admin = Number((env.ADMIN_IDS || '').split(',')[0]);
+        const id = Number(url.searchParams.get('id'));
+        const name = url.searchParams.get('name') || 'audio.m4a';
+        const mime = name.endsWith('.ogg') ? 'audio/ogg' : 'audio/mp4';
+        const form = new FormData();
+        form.set('chat_id', String(admin));
+        form.set('disable_notification', 'true');
+        form.set('document', new File([await req.arrayBuffer()], name, { type: mime }));
+        const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendDocument`, { method: 'POST', body: form });
+        const data = (await res.json()) as { ok: boolean; result?: any; description?: string };
+        if (!data.ok) return json({ error: data.description }, 502);
+        const m = data.result;
+        const f = m.document || m.audio || m.voice;
+        await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/deleteMessage`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: admin, message_id: m.message_id })
+        });
+        await env.DB.prepare('UPDATE materials SET file_id = ?, file_size = ?, mime = ? WHERE id = ?').bind(f.file_id, f.file_size, mime, id).run();
+        return json({ id, file_size: f.file_size, mime });
+      }
+
       const mm = path.match(/^\/api\/media\/(\d+)$/);
       if (mm && req.method === 'GET') return await media(env, req, Number(mm[1]));
 
