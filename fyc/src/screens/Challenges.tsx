@@ -8,7 +8,7 @@ function progressText(c: Challenge) {
   return c.days ? `Отмечено ${d} из ${c.days}` : `Отмечено ${d}`;
 }
 
-export function Challenges({ ctx }: { ctx: Ctx }) {
+export function Challenges({ ctx, embedded }: { ctx: Ctx; embedded?: boolean }) {
   const { me, setMe, run } = ctx;
   const mine = me.challenges.filter((c) => c.joined);
   const others = me.challenges.filter((c) => !c.joined && c.open);
@@ -25,14 +25,16 @@ export function Challenges({ ctx }: { ctx: Ctx }) {
 
   return (
     <>
-      <div>
-        <h1>Челленджи</h1>
-        <p className="sub">Каждая отметка приносит баллы твоему камню</p>
-      </div>
+      {!embedded && (
+        <div>
+          <h1>Челленджи</h1>
+          <p className="sub">Каждая отметка приносит баллы твоему камню</p>
+        </div>
+      )}
 
       {mine.length > 0 && (
         <section className="col">
-          <h2 className="label">Мои</h2>
+          <h2 className="label">{embedded ? 'Мои челленджи' : 'Мои'}</h2>
           {mine.map((c) => (
             <div key={c.id} className="card">
               <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -60,7 +62,7 @@ export function Challenges({ ctx }: { ctx: Ctx }) {
       )}
 
       <section className="col">
-        <h2 className="label">{mine.length ? 'Присоединиться' : 'Выбери челлендж'}</h2>
+        <h2 className="label">{mine.length ? 'Ещё челленджи' : 'Челленджи: выбери свой'}</h2>
         {others.length === 0 && <p className="muted" style={{ margin: 0 }}>Ты уже во всех челленджах. Новые появятся здесь.</p>}
         {others.map((c) => (
           <div key={c.id} className="card">

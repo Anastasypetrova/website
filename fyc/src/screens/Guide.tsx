@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dir } from '../api';
 import { AVATAR, STONE_ART } from '../art';
-import { ABOUT, DIR_GUIDE, HOW_TO, RULES, WELCOME } from '../guide';
+import { DIR_GUIDE, HOW_TO, RULES, WELCOME } from '../guide';
 import { dirColor, Icon } from '../ui';
 
 const DIRS: Dir[] = ['train', 'food', 'care', 'energy'];
@@ -79,36 +79,6 @@ export function GuideBlock({ startOpen, startDir }: { startOpen?: boolean; start
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-/** Permanent block at the top of the library: what the club is and who runs it. */
-export function AboutBlock({ onOpen }: { onOpen: (id: number) => void }) {
-  const [more, setMore] = useState(false);
-  return (
-    <div className="card" style={{ gap: 14 }}>
-      <div className="row">
-        <img src={AVATAR} alt="" width={52} height={52} style={{ borderRadius: '50%', objectFit: 'cover', boxShadow: '0 0 0 2px var(--accent)' }} />
-        <div className="col" style={{ gap: 2 }}>
-          <span style={{ fontSize: 17, fontWeight: 500 }}>О клубе</span>
-          <span className="tiny muted">Forever Young Club · Анастасия Петрова</span>
-        </div>
-      </div>
-      <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--body)' }}>{ABOUT.club}</p>
-      <div className="col" style={{ gap: 4 }}>
-        <span className="small b">Об авторе</span>
-        <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--body)' }}>{ABOUT.author}</p>
-      </div>
-      <div className="row" style={{ gap: 8 }}>
-        <button className="btn small" style={{ flex: 1 }} onClick={() => onOpen(ABOUT.startId)}>Начни с этого</button>
-        <button className="btn ghost small" style={{ flex: 1 }} onClick={() => onOpen(ABOUT.longevityId)}>Longevity list</button>
-      </div>
-      <Fold title="Что включено в подписку" open={more} onToggle={() => setMore(!more)}>
-        <ul style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 15, lineHeight: 1.4, color: 'var(--body)' }}>
-          {ABOUT.included.map((t) => <li key={t}>{t}</li>)}
-        </ul>
-      </Fold>
     </div>
   );
 }

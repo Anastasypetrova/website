@@ -170,7 +170,7 @@ export function Home({ ctx }: { ctx: Ctx }) {
       <section className="col">
         <h2>Мои челленджи сегодня</h2>
         {mine.length === 0 && (
-          <button className="list-btn" onClick={() => go('challenges')}>
+          <button className="list-btn" onClick={() => go('groups')}>
             <span style={{ flex: 1 }}>Ты пока не в челлендже. Выбери свой</span>
             <Icon name="right" />
           </button>

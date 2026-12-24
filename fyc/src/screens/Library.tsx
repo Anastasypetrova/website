@@ -4,7 +4,7 @@ import { api, type Material, type Me } from '../api';
 import { openLink } from '../tg';
 import { ArtTile, Icon, Loading } from '../ui';
 import { usePlayer } from '../player';
-import { AboutBlock, GuideBlock } from './Guide';
+import { GuideBlock } from './Guide';
 import type { Dir } from '../api';
 
 export const SECTIONS = [
@@ -19,9 +19,9 @@ let cache: Material[] | null = null;
 
 type View = { kind: 'start' } | { kind: 'section'; id: string } | { kind: 'tag'; tag: string } | { kind: 'saved' } | { kind: 'item'; id: number; from: View };
 
-export function Library({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: Dir; n: number } | null; onGuideShown?: () => void }) {
+export function Library({ ctx, guide, onGuideShown, openId }: { ctx: Ctx; guide?: { dir?: Dir; n: number } | null; onGuideShown?: () => void; openId?: number }) {
   const [items, setItems] = useState<Material[] | null>(cache);
-  const [view, setView] = useState<View>({ kind: 'start' });
+  const [view, setView] = useState<View>(openId ? { kind: 'item', id: openId, from: { kind: 'start' } } : { kind: 'start' });
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -47,10 +47,13 @@ export function Library({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?
   }, [items]);
 
   const found = useMemo(() => {
-    const s = q.trim().toLowerCase();
+    const s = q.trim().toLowerCase().replace(/^#/, '');
     if (s.length < 2 || !items) return null;
-    return items.filter((m) => (m.title + ' ' + m.text + ' ' + m.tags.join(' ')).toLowerCase().includes(s));
+    return items.filter((m) => matches(m, s));
   }, [q, items]);
+  // search inside a section, topic or saved list
+  const [sq, setSq] = useState('');
+  useEffect(() => setSq(''), [view]);
 
   // Remember what people looked for and did not find: Anastasia sees it in the admin.
   useEffect(() => {
@@ -90,6 +93,9 @@ export function Library({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?
       desc = 'То, что ты отметила закладкой';
       list = items.filter((m) => ctx.me.saved.includes(m.id));
     }
+    const inner = [...new Set(list.flatMap((m) => m.tags))].filter((t) => view.kind !== 'tag' || t !== view.tag);
+    const s = sq.trim().toLowerCase().replace(/^#/, '');
+    const shown = s ? list.filter((m) => matches(m, s)) : list;
     return (
       <>
         <div>
@@ -97,10 +103,17 @@ export function Library({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?
           <h1>{title}</h1>
           {desc && <p className="sub">{desc}</p>}
         </div>
-        <PlayAll list={list} />
+        {list.length > 3 && <SearchBox value={sq} onChange={setSq} placeholder={`Найти в «${title}»: название или #тема`} />}
+        {list.length > 3 && inner.length > 1 && (
+          <div className="chips">
+            {inner.map((t) => <button key={t} className={'chip' + (s === t ? ' on' : '')} onClick={() => setSq(s === t ? '' : '#' + t)}>#{t}</button>)}
+          </div>
+        )}
+        <PlayAll list={shown} />
         <section className="col">
           {list.length === 0 && <p className="muted">Здесь пока пусто.</p>}
-          {list.map((m) => <Row key={m.id} m={m} list={list} onOpen={() => open(m)} />)}
+          {list.length > 0 && shown.length === 0 && <p className="muted" style={{ margin: 0 }}>Ничего не нашлось.</p>}
+          {shown.map((m) => <Row key={m.id} m={m} list={shown} onOpen={() => open(m)} />)}
         </section>
       </>
     );
@@ -116,16 +129,10 @@ export function Library({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?
         <p className="sub">Всё из канала, разложено по полочкам</p>
       </div>
 
-      <label className="row" style={{ background: 'var(--surface)', borderRadius: 14, padding: '0 14px', minHeight: 48, gap: 10 }}>
-        <Icon name="search" size={18} color="var(--muted)" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти: сон, шея, коллаген…" aria-label="Поиск по библиотеке"
-          style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 15, minHeight: 46 }} />
-        {q && <button className="link-btn" onClick={() => setQ('')} aria-label="Очистить"><Icon name="close" size={16} /></button>}
-      </label>
+      <SearchBox value={q} onChange={setQ} placeholder="Найти: название или #тема" />
 
       {!found && (
         <>
-          <AboutBlock onOpen={(id) => { const m = items.find((x) => x.id === id); if (m) open(m); }} />
           <GuideBlock startOpen={!!guide} startDir={guide?.dir} />
         </>
       )}
@@ -180,6 +187,22 @@ export function Library({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?
         </>
       )}
     </>
+  );
+}
+
+/** Search by title and hashtags. "#тело" and "тело" both work. */
+function matches(m: Material, s: string) {
+  return m.title.toLowerCase().includes(s) || m.tags.some((t) => t.includes(s));
+}
+
+function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <label className="row" style={{ background: 'var(--surface)', borderRadius: 14, padding: '0 14px', minHeight: 48, gap: 10 }}>
+      <Icon name="search" size={18} color="var(--muted)" />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label="Поиск"
+        style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', outline: 'none', fontSize: 15, minHeight: 46 }} />
+      {value && <button className="link-btn" onClick={() => onChange('')} aria-label="Очистить"><Icon name="close" size={16} /></button>}
+    </label>
   );
 }
 

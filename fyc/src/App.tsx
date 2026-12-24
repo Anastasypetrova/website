@@ -4,7 +4,6 @@ import { AVATAR } from './art';
 import { setChrome, webApp } from './tg';
 import { Icon, ICONS, Loading } from './ui';
 import { Home } from './screens/Home';
-import { Challenges } from './screens/Challenges';
 import { Library } from './screens/Library';
 import { Chat } from './screens/Chat';
 import { Groups } from './screens/Groups';
@@ -12,15 +11,16 @@ import { Profile } from './screens/Profile';
 import { Admin } from './screens/Admin';
 import { MiniPlayer, PlayerProvider } from './player';
 import { Welcome } from './screens/Guide';
+import { Club } from './screens/Club';
 
-export type Tab = 'home' | 'challenges' | 'library' | 'chat' | 'groups' | 'profile' | 'admin';
+export type Tab = 'home' | 'challenges' | 'library' | 'chat' | 'groups' | 'club' | 'profile' | 'admin';
 
 const NAV: { id: Tab; label: string; icon: keyof typeof ICONS }[] = [
   { id: 'home', label: 'Главная', icon: 'home' },
   { id: 'library', label: 'Библиотека', icon: 'book' },
-  { id: 'challenges', label: 'Челленджи', icon: 'flame' },
+  { id: 'groups', label: 'Общение', icon: 'people' },
   { id: 'chat', label: 'Чат', icon: 'chat' },
-  { id: 'groups', label: 'Общение', icon: 'people' }
+  { id: 'club', label: 'Клуб', icon: 'heart' }
 ];
 
 export interface Ctx {
@@ -31,6 +31,8 @@ export interface Ctx {
   go: (t: Tab) => void;
   /** Open the library with the «Как тут всё устроено» block expanded, optionally at one direction. */
   openGuide: (dir?: Dir) => void;
+  /** Open one material in the library. */
+  openMaterial: (id: number) => void;
   /** Run an API call, show its error as a toast, return null on failure. */
   run: <T>(p: Promise<T>) => Promise<T | null>;
 }
@@ -47,6 +49,7 @@ export function App() {
   const [toastText, setToastText] = useState('');
   const [welcome, setWelcome] = useState(() => !localStorage.getItem('fyc-welcomed'));
   const [guide, setGuide] = useState<{ dir?: Dir; n: number } | null>(null);
+  const [openId, setOpenId] = useState<{ id: number; n: number } | null>(null);
   const timer = useRef<number>(0);
 
   useEffect(() => {
@@ -122,7 +125,11 @@ export function App() {
     setGuide({ dir, n: Date.now() });
     go('library');
   };
-  const ctx: Ctx = { session, me, setMe, toast, go, run, openGuide };
+  const openMaterial = (id: number) => {
+    setOpenId({ id, n: Date.now() });
+    go('library');
+  };
+  const ctx: Ctx = { session, me, setMe, toast, go, run, openGuide, openMaterial };
   const initial = (session.user.firstName || '?').slice(0, 1).toUpperCase();
 
   return (
@@ -149,10 +156,10 @@ export function App() {
         <>
           <main className="scroll">
             {tab === 'home' && <Home ctx={ctx} />}
-            {tab === 'challenges' && <Challenges ctx={ctx} />}
-            {tab === 'library' && <Library ctx={ctx} guide={guide} key={guide?.n || 0} onGuideShown={() => setGuide(null)} />}
+            {tab === 'library' && <Library ctx={ctx} guide={guide} openId={openId?.id} key={(guide?.n || 0) + (openId?.n || 0)} onGuideShown={() => { setGuide(null); setOpenId(null); }} />}
             {tab === 'chat' && <Chat ctx={ctx} />}
             {tab === 'groups' && <Groups ctx={ctx} />}
+            {tab === 'club' && <Club ctx={ctx} />}
             {tab === 'profile' && <Profile ctx={ctx} onBack={() => setTab(back)} />}
           </main>
           <MiniPlayer />

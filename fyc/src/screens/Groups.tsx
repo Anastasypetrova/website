@@ -1,6 +1,7 @@
 import type { Ctx } from '../App';
 import { openLink } from '../tg';
 import { ArtTile, Icon, Steps } from '../ui';
+import { Challenges } from './Challenges';
 
 /** Post in the channel that explains how to write to the channel's DMs. */
 const DM_POST = 133;
@@ -25,12 +26,11 @@ export function AskCard({ ctx }: { ctx: Ctx }) {
 }
 
 export function Groups({ ctx }: { ctx: Ctx }) {
-  const challenges = ctx.me.challenges.filter((c) => c.group);
   return (
     <>
       <div>
         <h1>Общение</h1>
-        <p className="sub">Вопрос лично Анастасии и группы клуба</p>
+        <p className="sub">Вопрос Анастасии, челленджи и группы клуба</p>
       </div>
 
       <section className="col">
@@ -38,28 +38,16 @@ export function Groups({ ctx }: { ctx: Ctx }) {
         <AskCard ctx={ctx} />
       </section>
 
+      <Challenges ctx={ctx} embedded />
+
       <section className="col">
-        <h2 className="label">По интересам</h2>
+        <h2 className="label">Группы по интересам</h2>
         {ctx.session.groups.map((g) => (
           <button key={g.url} className="list-btn" onClick={() => openLink(g.url)}>
             <ArtTile art={g.art} tile={g.tile} />
             <div className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <div style={{ fontSize: 16, fontWeight: 500 }}>{g.name}</div>
               <div className="small muted">{g.desc}</div>
-            </div>
-            <Icon name="right" size={18} color="var(--muted)" />
-          </button>
-        ))}
-      </section>
-
-      <section className="col">
-        <h2 className="label">Группы челленджей</h2>
-        {challenges.map((c) => (
-          <button key={c.id} className="list-btn" onClick={() => openLink(c.group)}>
-            <ArtTile art={c.art} tile={c.tile} />
-            <div className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <div style={{ fontSize: 16, fontWeight: 500 }}>{c.name}</div>
-              <div className="small muted">{c.joined ? 'Ты в челлендже' : 'Можно присоединиться'}</div>
             </div>
             <Icon name="right" size={18} color="var(--muted)" />
           </button>

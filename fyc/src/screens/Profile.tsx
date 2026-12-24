@@ -1,14 +1,11 @@
-import { useState } from 'react';
 import type { Ctx } from '../App';
 import { api, plural, type Me } from '../api';
 import { STONE_ART } from '../art';
-import { openLink } from '../tg';
-import { Icon, Steps, Switch } from '../ui';
+import { Icon, Switch } from '../ui';
 import { AskCard } from './Groups';
 
 export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const { me, session } = ctx;
-  const [cancelOpen, setCancelOpen] = useState(false);
 
   async function setRemind(on: boolean) {
     const m = await ctx.run(api<Me>('/api/remind', { method: 'POST', body: { on } }));
@@ -73,25 +70,14 @@ export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
         </div>
       </section>
 
-      <section className="col">
-        <h2 className="label">Подписка</h2>
-        <div className="card">
-          <button onClick={() => setCancelOpen(!cancelOpen)} aria-expanded={cancelOpen}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: 'none', background: 'transparent', padding: 0, minHeight: 32, fontSize: 17, fontWeight: 500, textAlign: 'left' }}>
-            Как отменить подписку
-            <Icon name="right" size={18} style={{ transform: cancelOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
-          </button>
-          {cancelOpen && (
-            <>
-              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
-                Отменить можно в любой момент. Доступ останется до конца оплаченного месяца, потом канал закроется.
-              </p>
-              <Steps items={['Открой бота Tribute и нажми «Menu»', 'На главном экране все твои подписки: выбери Forever Young Club', 'Нажми «Отменить подписку»']} />
-              <button className="btn ghost" onClick={() => openLink('https://t.me/tribute')}>Открыть Tribute</button>
-            </>
-          )}
+      <button className="list-btn" onClick={() => ctx.go('club')}>
+        <Icon name="heart" size={22} color="var(--accent-text)" />
+        <div className="col" style={{ flex: 1, gap: 2 }}>
+          <span className="b">Клуб и подписка</span>
+          <span className="tiny muted">О клубе, что включено, как отменить подписку</span>
         </div>
-      </section>
+        <Icon name="right" size={18} color="var(--muted)" />
+      </button>
     </>
   );
 }
