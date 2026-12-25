@@ -1,4 +1,4 @@
-import { dayOf, now, type Env } from './env';
+import { dayOf, isAdmin, now, type Env } from './env';
 import { tg } from './telegram';
 
 /** Hashtags that mark a text post as library material. Posts with audio or video are always taken. */
@@ -97,6 +97,12 @@ export async function handleUpdate(env: Env, u: any) {
     return;
   }
 
+  const gm = u.message || u.edited_message;
+  if (gm && gm.chat?.type !== 'private' && String(gm.chat?.id) === (await groupId(env))) {
+    await saveGroupMessage(env, gm, !!u.edited_message);
+    return;
+  }
+
   const msg = u.message;
   if (msg && msg.chat?.type === 'private' && typeof msg.text === 'string') {
     const cmd = msg.text.split(/[\s@]/)[0];
@@ -118,7 +124,7 @@ export async function setup(env: Env) {
   out.webhook = await tg(env, 'setWebhook', {
     url: `${env.APP_URL}/bot/${env.WEBHOOK_SECRET}`,
     secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ['message', 'channel_post', 'edited_channel_post', 'chat_member'],
+    allowed_updates: ['message', 'edited_message', 'channel_post', 'edited_channel_post', 'chat_member'],
     drop_pending_updates: true
   });
   out.menu = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Клуб', web_app: { url: env.APP_URL } } });
@@ -128,6 +134,18 @@ export async function setup(env: Env) {
     out.botInChannel = m.status;
   } catch (e) {
     out.botInChannel = 'не найден в канале: добавь бота админом канала (' + (e as Error).message + ')';
+  }
+  try {
+    const chat = await tg(env, 'getChat', { chat_id: env.CHANNEL_ID });
+    if (!chat.linked_chat_id) throw new Error('к каналу не привязана группа');
+    await setSetting(env, 'group_id', String(chat.linked_chat_id));
+    const me = await tg(env, 'getMe');
+    out.botInGroup = (await tg(env, 'getChatMember', { chat_id: chat.linked_chat_id, user_id: me.id })).status;
+    const link = await tg(env, 'createChatInviteLink', { chat_id: chat.linked_chat_id, name: 'Приложение клуба' }).catch(() => null);
+    if (link?.invite_link) await setSetting(env, 'group_link', link.invite_link);
+    out.groupLink = !!link?.invite_link;
+  } catch (e) {
+    out.botInGroup = 'чат не подключён: ' + (e as Error).message;
   }
   return out;
 }
@@ -189,4 +207,64 @@ export async function backfillMedia(env: Env, adminId: number, limit = 20) {
   }
   const left = (await env.DB.prepare("SELECT COUNT(*) AS n FROM materials WHERE kind IN ('audio', 'video') AND file_id = '' AND r2_key = '' AND youtube = '' AND id NOT IN (SELECT CAST(value AS INTEGER) FROM settings WHERE key LIKE 'nofile:%')").first<{ n: number }>())?.n ?? 0;
   return { done, failed, left, errors: errors.slice(0, 5) };
+}
+
+async function setSetting(env: Env, key: string, value: string) {
+  await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, value).run();
+}
+
+/** Id of the discussion group linked to the channel (saved by setup). */
+export async function groupId(env: Env): Promise<string> {
+  return (await env.DB.prepare("SELECT value FROM settings WHERE key = 'group_id'").first<{ value: string }>())?.value || '';
+}
+
+function senderName(m: any): string {
+  if (m.sender_chat) return m.sender_chat.title || 'Канал';
+  return [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Участница';
+}
+
+function describe(m: any): { kind: string; text: string; file_id?: string; mime?: string; dur?: number } {
+  const text = m.text || m.caption || '';
+  if (m.photo) {
+    const p = [...m.photo].sort((a: any, b: any) => a.width - b.width).find((x: any) => x.width >= 640) || m.photo[m.photo.length - 1];
+    return { kind: 'photo', text, file_id: p.file_id, mime: 'image/jpeg' };
+  }
+  if (m.voice) return { kind: 'voice', text, file_id: m.voice.file_size <= 20e6 ? m.voice.file_id : undefined, mime: m.voice.mime_type || 'audio/ogg', dur: m.voice.duration };
+  if (m.video_note) return { kind: 'video_note', text, dur: m.video_note.duration };
+  if (m.video) return { kind: 'video', text, dur: m.video.duration };
+  if (m.animation) return { kind: 'animation', text };
+  if (m.audio) return { kind: 'audio', text: text || m.audio.title || '', dur: m.audio.duration };
+  if (m.sticker) return { kind: 'sticker', text: m.sticker.emoji || '' };
+  if (m.document) return { kind: 'document', text: text || m.document.file_name || '' };
+  if (m.poll) return { kind: 'poll', text: m.poll.question || '' };
+  return { kind: 'text', text };
+}
+
+/** Saves a message of the club's discussion group so the app can show the chat. */
+async function saveGroupMessage(env: Env, m: any, edited: boolean) {
+  // copies of channel posts and service messages (joins, pins…) are not part of the conversation
+  if (m.is_automatic_forward || m.new_chat_members || m.left_chat_member || m.pinned_message || m.new_chat_title) return;
+  if (typeof m.text === 'string' && m.text.startsWith('/')) return;
+  const d = describe(m);
+  if (!d.text && d.kind === 'text') return;
+  if (edited) {
+    await env.DB.prepare('UPDATE group_msgs SET text = ? WHERE msg_id = ?').bind(d.text.slice(0, 4000), m.message_id).run();
+    return;
+  }
+  const r = m.reply_to_message;
+  const isReply = r && !(m.is_topic_message && r.forum_topic_created);
+  const author = !!m.sender_chat && String(m.sender_chat.id) === env.CHANNEL_ID || (m.from && isAdmin(env, m.from.id));
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO group_msgs (msg_id, user_id, name, is_author, text, kind, file_id, mime, dur, reply_to, reply_name, reply_text, at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+  ).bind(
+    m.message_id, m.from?.id || null, senderName(m), author ? 1 : 0, d.text.slice(0, 4000), d.kind, d.file_id || null, d.mime || null, d.dur || null,
+    isReply ? r.message_id : null, isReply ? (r.is_automatic_forward ? 'Пост канала' : senderName(r)) : null,
+    isReply ? (describe(r).text || '').slice(0, 140) : null, m.date * 1000
+  ).run();
+}
+
+/** Keeps the chat mirror short: 30 days. */
+export async function cleanGroup(env: Env) {
+  await env.DB.prepare('DELETE FROM group_msgs WHERE at < ?').bind(Date.now() - 30 * 86400000).run();
 }

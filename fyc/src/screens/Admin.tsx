@@ -5,12 +5,11 @@ import { confirm, openLink } from '../tg';
 import { dirColor, Icon, ICONS, Loading, Switch } from '../ui';
 import { SECTIONS } from './Library';
 
-type ATab = 'stats' | 'content' | 'challenges' | 'chat';
+type ATab = 'stats' | 'content' | 'challenges';
 const NAV: { id: ATab; label: string; icon: keyof typeof ICONS }[] = [
   { id: 'stats', label: 'Статистика', icon: 'stats' },
   { id: 'content', label: 'Материалы', icon: 'book' },
-  { id: 'challenges', label: 'Челленджи', icon: 'flame' },
-  { id: 'chat', label: 'Чат', icon: 'chat' }
+  { id: 'challenges', label: 'Челленджи', icon: 'flame' }
 ];
 
 export function Admin({ ctx, onExit }: { ctx: Ctx; onExit: () => void }) {
@@ -24,7 +23,6 @@ export function Admin({ ctx, onExit }: { ctx: Ctx; onExit: () => void }) {
         {tab === 'stats' && <Stats ctx={ctx} />}
         {tab === 'content' && <Content ctx={ctx} />}
         {tab === 'challenges' && <ChallengesAdmin ctx={ctx} />}
-        {tab === 'chat' && <ChatAdmin ctx={ctx} />}
       </main>
       <nav className="nav">
         {NAV.map((n) => (
@@ -407,79 +405,3 @@ function ChallengesAdmin({ ctx }: { ctx: Ctx }) {
 }
 
 /* ---------------- Чат ---------------- */
-
-interface AChat {
-  count: number; writers: number;
-  reported: { id: number; userId: number; name: string; text: string; at: number; reports: number }[];
-  recent: { id: number; userId: number; name: string; text: string; at: number }[];
-  blocked: { id: number; name: string }[];
-}
-
-function ChatAdmin({ ctx }: { ctx: Ctx }) {
-  const [d, reload] = useLoad<AChat>(ctx, '/api/admin/chat');
-  if (!d) return <Loading />;
-  const t = (ms: number) => new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-
-  async function act(path: string, ask?: string) {
-    if (ask && !(await confirm(ask))) return;
-    if (await ctx.run(api(path, { method: 'POST' }))) reload();
-  }
-
-  return (
-    <>
-      <div>
-        <h1>Чат</h1>
-        <p className="sub">Порядок в общем чате FYC</p>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
-        <Kpi label="Сообщений сегодня" value={d.count} />
-        <Kpi label="Писали сегодня" value={d.writers} />
-      </div>
-
-      {d.reported.length > 0 && (
-        <section className="col">
-          <h2 className="label">Жалобы · {d.reported.length}</h2>
-          {d.reported.map((m) => (
-            <div key={m.id} className="card" style={{ borderLeft: '3px solid var(--danger)' }}>
-              <div className="between small"><span className="b">{m.name}</span><span className="muted">{t(m.at)} · пожаловались {m.reports}</span></div>
-              <div style={{ fontSize: 15 }}>{m.text}</div>
-              <div className="row" style={{ gap: 8 }}>
-                <button className="btn small" style={{ flex: 1 }} onClick={() => act(`/api/admin/chat/${m.id}/delete`)}>Удалить</button>
-                <button className="btn ghost small" style={{ flex: 1 }} onClick={() => act(`/api/admin/users/${m.userId}/block`, `Заблокировать ${m.name}? Она не сможет писать в чат.`)}>Заблокировать</button>
-                <button className="btn ghost small" style={{ flex: 1 }} onClick={() => act(`/api/admin/chat/${m.id}/keep`)}>Оставить</button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section className="col">
-        <h2 className="label">Последние сообщения</h2>
-        {d.recent.length === 0 && <p className="muted small" style={{ margin: 0 }}>Пока никто не писал.</p>}
-        {d.recent.map((m) => (
-          <div key={m.id} className="card" style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-            <div className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <div className="small"><span className="b">{m.name}</span> <span className="muted">{t(m.at)}</span></div>
-              <div style={{ fontSize: 15, wordBreak: 'break-word' }}>{m.text}</div>
-            </div>
-            <button className="round-btn" style={{ width: 40, height: 40, borderRadius: 12 }} aria-label="Удалить сообщение" onClick={() => act(`/api/admin/chat/${m.id}/delete`, 'Удалить это сообщение?')}>
-              <Icon name="trash" size={16} />
-            </button>
-          </div>
-        ))}
-      </section>
-
-      {d.blocked.length > 0 && (
-        <section className="col">
-          <h2 className="label">Заблокированы</h2>
-          {d.blocked.map((u) => (
-            <div key={u.id} className="list-btn" style={{ minHeight: 56 }}>
-              <span style={{ flex: 1 }}>{u.name}</span>
-              <button className="btn ghost small" onClick={() => act(`/api/admin/users/${u.id}/unblock`)}>Разблокировать</button>
-            </div>
-          ))}
-        </section>
-      )}
-    </>
-  );
-}

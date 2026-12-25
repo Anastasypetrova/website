@@ -17,12 +17,12 @@ export interface Me {
 }
 export interface Group { name: string; desc: string; url: string; art: string; tile: string }
 export interface Session {
-  user: { id: number; firstName: string; photo: string }; admin: boolean; mediaToken: string; channelLink: string; groups: Group[]; me: Me;
+  user: { id: number; firstName: string; photo: string }; admin: boolean; mediaToken: string; channelLink: string; chat: { link: string; base: string }; groups: Group[]; me: Me;
 }
 export interface Material {
   id: number; title: string; text: string; sec: string; kind: string; tags: string[]; dur: string; pinned: boolean; url: string; playable: boolean; youtube: string;
 }
-export interface ChatMsg { id: number; mine: boolean; author: string; photo: string; isAuthor: boolean; text: string; at: number; quote: string }
+export interface ChatMsg { id: number; mine: boolean; author: string; isAuthor: boolean; text: string; kind: string; file: boolean; dur: number; at: number; quote: string; hidden: boolean }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {

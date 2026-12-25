@@ -140,41 +140,10 @@ export async function adminRoutes(env: Env, req: Request, path: string, s: Sessi
     return json({ ok: true });
   }
 
-  if (path === '/api/admin/chat' && m === 'GET') {
-    const today = dayOf(env);
-    const start = Date.parse(today + 'T00:00:00Z') - Number(env.TZ_OFFSET_MIN || '180') * 60000;
-    const [count, writers, reported, recent, blocked] = await Promise.all([
-      num(DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE created_at >= ? AND deleted = 0').bind(start)),
-      num(DB.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM messages WHERE created_at >= ?').bind(start)),
-      DB.prepare(
-        `SELECT m.id, m.user_id, m.text, m.created_at, u.first_name, u.last_name, COUNT(r.user_id) AS reports
-         FROM reports r JOIN messages m ON m.id = r.message_id JOIN users u ON u.id = m.user_id
-         WHERE m.deleted = 0 AND m.reviewed = 0 GROUP BY m.id ORDER BY reports DESC`
-      ).all<any>(),
-      DB.prepare('SELECT m.id, m.user_id, m.text, m.created_at, u.first_name, u.last_name FROM messages m JOIN users u ON u.id = m.user_id WHERE m.deleted = 0 ORDER BY m.id DESC LIMIT 30').all<any>(),
-      DB.prepare('SELECT id, first_name, last_name FROM users WHERE blocked = 1').all<any>()
-    ]);
-    const name = (r: any) => [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Участница';
-    return json({
-      count, writers,
-      reported: reported.results.map((r) => ({ id: r.id, userId: r.user_id, name: name(r), text: r.text, at: r.created_at, reports: r.reports })),
-      recent: recent.results.map((r) => ({ id: r.id, userId: r.user_id, name: name(r), text: r.text, at: r.created_at })),
-      blocked: blocked.results.map((r) => ({ id: r.id, name: name(r) }))
-    });
-  }
-
-  mt = path.match(/^\/api\/admin\/chat\/(\d+)\/(delete|keep)$/);
-  if (mt && m === 'POST') {
-    if (mt[2] === 'delete') await DB.prepare('UPDATE messages SET deleted = 1 WHERE id = ?').bind(Number(mt[1])).run();
-    else await DB.prepare('UPDATE messages SET reviewed = 1 WHERE id = ?').bind(Number(mt[1])).run();
-    return json({ ok: true });
-  }
-
   mt = path.match(/^\/api\/admin\/users\/(\d+)\/(block|unblock)$/);
   if (mt && m === 'POST') {
     const block = mt[2] === 'block';
     await DB.prepare('UPDATE users SET blocked = ? WHERE id = ?').bind(block ? 1 : 0, Number(mt[1])).run();
-    if (block) await DB.prepare('UPDATE messages SET deleted = 1 WHERE user_id = ? AND id IN (SELECT message_id FROM reports)').bind(Number(mt[1])).run();
     return json({ ok: true });
   }
 

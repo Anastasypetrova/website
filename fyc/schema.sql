@@ -134,3 +134,23 @@ CREATE TABLE IF NOT EXISTS visits (
   day TEXT NOT NULL,
   PRIMARY KEY (user_id, day)
 );
+
+-- Mirror of the club's discussion group (linked to the channel). The bot is an admin there and
+-- receives new messages; history before it joined is not available. Kept for 30 days.
+CREATE TABLE IF NOT EXISTS group_msgs (
+  msg_id INTEGER PRIMARY KEY,
+  user_id INTEGER,
+  name TEXT NOT NULL,
+  is_author INTEGER NOT NULL DEFAULT 0,
+  text TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'text',   -- text, photo, voice, video, video_note, sticker, document, audio, poll, animation
+  file_id TEXT,
+  mime TEXT,
+  dur INTEGER,
+  reply_to INTEGER,
+  reply_name TEXT,
+  reply_text TEXT,
+  at INTEGER NOT NULL,
+  hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS group_msgs_at ON group_msgs (at);

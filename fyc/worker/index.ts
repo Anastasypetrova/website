@@ -1,7 +1,7 @@
 import { HttpError, json, type Env } from './env';
-import { authenticate, media, memberRoutes } from './api';
+import { authenticate, groupFile, media, memberRoutes } from './api';
 import { adminRoutes } from './admin';
-import { backfillMedia, handleUpdate, sendReminders, setup } from './bot';
+import { backfillMedia, cleanGroup, handleUpdate, sendReminders, setup } from './bot';
 import { serveStatic } from './static';
 
 export default {
@@ -67,6 +67,9 @@ export default {
         return json({ id, file_size: f.file_size, mime });
       }
 
+      const gf = path.match(/^\/api\/gfile\/(\d+)$/);
+      if (gf && req.method === 'GET') return await groupFile(env, req, Number(gf[1]));
+
       const mm = path.match(/^\/api\/media\/(\d+)$/);
       if (mm && req.method === 'GET') return await media(env, req, Number(mm[1]));
 
@@ -86,5 +89,6 @@ export default {
 
   async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(sendReminders(env).then((r) => console.log('reminders', r)));
+    ctx.waitUntil(cleanGroup(env));
   }
 } satisfies ExportedHandler<Env>;

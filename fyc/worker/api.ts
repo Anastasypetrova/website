@@ -58,6 +58,7 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
       admin: s.admin,
       mediaToken: await signMediaToken(env, uid),
       channelLink: env.CHANNEL_LINK,
+      chat: await chatInfo(env),
       groups,
       me: await profile(env, uid)
     });
@@ -140,34 +141,22 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
   }
 
   if (path === '/api/chat' && m === 'GET') {
+    const admin = isAdmin(env, uid);
     const rows = await env.DB.prepare(
-      `SELECT m.id, m.user_id, m.text, m.reply_to, m.created_at, u.first_name, u.last_name, u.photo_url,
-              r.text AS reply_text, ru.first_name AS reply_name
-       FROM messages m JOIN users u ON u.id = m.user_id
-       LEFT JOIN messages r ON r.id = m.reply_to AND r.deleted = 0
-       LEFT JOIN users ru ON ru.id = r.user_id
-       WHERE m.deleted = 0 ORDER BY m.id DESC LIMIT 100`
+      `SELECT msg_id, user_id, name, is_author, text, kind, file_id, dur, reply_name, reply_text, at, hidden
+       FROM group_msgs ${admin ? '' : 'WHERE hidden = 0'} ORDER BY msg_id DESC LIMIT 150`
     ).all<any>();
     return json(rows.results.reverse().map((r) => ({
-      id: r.id, mine: r.user_id === uid, author: [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Участница',
-      photo: r.photo_url, isAuthor: isAdmin(env, r.user_id), text: r.text, at: r.created_at,
-      quote: r.reply_text ? `${r.reply_name}: ${String(r.reply_text).slice(0, 60)}` : ''
+      id: r.msg_id, mine: r.user_id === uid, author: r.name, isAuthor: !!r.is_author, text: r.text, kind: r.kind,
+      file: !!r.file_id, dur: r.dur || 0, at: r.at, hidden: !!r.hidden,
+      quote: r.reply_name ? `${r.reply_name}: ${r.reply_text || ''}` : ''
     })));
   }
 
-  if (path === '/api/chat' && m === 'POST') {
-    const u = await env.DB.prepare('SELECT blocked FROM users WHERE id = ?').bind(uid).first<{ blocked: number }>();
-    if (u?.blocked) throw new HttpError(403, 'Писать в чат сейчас нельзя');
-    const b = await body(req);
-    const text = String(b.text || '').trim().slice(0, 2000);
-    if (!text) throw new HttpError(400, 'Пустое сообщение');
-    await env.DB.prepare('INSERT INTO messages (user_id, text, reply_to, created_at) VALUES (?, ?, ?, ?)').bind(uid, text, b.replyTo ? Number(b.replyTo) : null, now()).run();
-    return json({ ok: true });
-  }
-
-  mt = path.match(/^\/api\/chat\/(\d+)\/report$/);
+  mt = path.match(/^\/api\/chat\/(\d+)\/(hide|show)$/);
   if (mt && m === 'POST') {
-    await env.DB.prepare('INSERT OR IGNORE INTO reports (message_id, user_id, created_at) VALUES (?, ?, ?)').bind(Number(mt[1]), uid, now()).run();
+    if (!isAdmin(env, uid)) throw new HttpError(403, 'Только для Анастасии');
+    await env.DB.prepare('UPDATE group_msgs SET hidden = ? WHERE msg_id = ?').bind(mt[2] === 'hide' ? 1 : 0, Number(mt[1])).run();
     return json({ ok: true });
   }
 
@@ -181,7 +170,20 @@ export async function media(env: Env, req: Request, id: number): Promise<Respons
   const row = await env.DB.prepare('SELECT file_id, mime, r2_key FROM materials WHERE id = ? AND hidden = 0').bind(id).first<{ file_id: string; mime: string; r2_key: string }>();
   if (row?.r2_key && env.AUDIO) return fromBucket(env, req, row.r2_key, row.mime);
   if (!row?.file_id) return new Response('not found', { status: 404 });
-  const file = await tg<{ file_path: string }>(env, 'getFile', { file_id: row.file_id });
+  return streamFile(env, req, row.file_id, row.mime);
+}
+
+/** Photo or voice message from the club chat: /api/gfile/<msg>?t=<media token> */
+export async function groupFile(env: Env, req: Request, msgId: number): Promise<Response> {
+  const uid = await checkMediaToken(env, new URL(req.url).searchParams.get('t') || '');
+  if (!uid) return new Response('forbidden', { status: 403 });
+  const row = await env.DB.prepare('SELECT file_id, mime FROM group_msgs WHERE msg_id = ? AND hidden = 0').bind(msgId).first<{ file_id: string; mime: string }>();
+  if (!row?.file_id) return new Response('not found', { status: 404 });
+  return streamFile(env, req, row.file_id, row.mime);
+}
+
+async function streamFile(env: Env, req: Request, fileId: string, mime: string): Promise<Response> {
+  const file = await tg<{ file_path: string }>(env, 'getFile', { file_id: fileId });
   const headers: Record<string, string> = {};
   const range = req.headers.get('range');
   if (range) headers.range = range;
@@ -191,7 +193,7 @@ export async function media(env: Env, req: Request, id: number): Promise<Respons
     const v = upstream.headers.get(h);
     if (v) out.set(h, v);
   }
-  out.set('content-type', row.mime || upstream.headers.get('content-type') || 'application/octet-stream');
+  out.set('content-type', mime || upstream.headers.get('content-type') || 'application/octet-stream');
   out.set('cache-control', 'private, max-age=3600');
   return new Response(upstream.body, { status: upstream.status, headers: out });
 }
@@ -217,3 +219,11 @@ async function fromBucket(env: Env, req: Request, key: string, mime: string): Pr
 }
 
 export { tg };
+
+/** Where the club chat lives in Telegram, for the app's buttons. */
+async function chatInfo(env: Env) {
+  const r = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('group_id', 'group_link')").all<{ key: string; value: string }>();
+  const v = Object.fromEntries(r.results.map((x) => [x.key, x.value]));
+  const id = String(v.group_id || '').replace(/^-100/, '');
+  return { link: v.group_link || '', base: id ? `https://t.me/c/${id}` : '' };
+}
