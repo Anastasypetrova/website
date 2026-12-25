@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS visits (
 );
 
 -- Mirror of the club's discussion group (linked to the channel). The bot is an admin there and
--- receives new messages; history before it joined is not available. Kept for 30 days.
+-- receives new messages; older history is loaded from a Telegram export (scripts/import-chat.mjs).
 CREATE TABLE IF NOT EXISTS group_msgs (
   msg_id INTEGER PRIMARY KEY,
   user_id INTEGER,
@@ -156,7 +156,8 @@ CREATE TABLE IF NOT EXISTS group_msgs (
   extra TEXT,                          -- JSON: photo size, file name, poll options, channel post flag…
   album TEXT,                          -- media_group_id: photos sent together
   fwd TEXT,                            -- "forwarded from"
-  edited INTEGER NOT NULL DEFAULT 0
+  edited INTEGER NOT NULL DEFAULT 0,
+  hist_reacts TEXT                     -- reaction counts from the history export (who reacted is unknown)
 );
 CREATE INDEX IF NOT EXISTS group_msgs_at ON group_msgs (at);
 

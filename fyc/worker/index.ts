@@ -1,7 +1,7 @@
 import { HttpError, json, type Env } from './env';
 import { authenticate, avatarFile, groupFile, media, memberRoutes } from './api';
 import { adminRoutes } from './admin';
-import { backfillMedia, cleanGroup, handleUpdate, sendReminders, setup } from './bot';
+import { backfillMedia, handleUpdate, importChat, importChatFile, sendReminders, setup } from './bot';
 import { serveStatic } from './static';
 
 export default {
@@ -31,6 +31,13 @@ export default {
         const admin = Number((env.ADMIN_IDS || '').split(',')[0]);
         if (!admin) return json({ error: 'ADMIN_IDS is empty' }, 400);
         return json(await backfillMedia(env, admin, Number(url.searchParams.get('n')) || 20));
+      }
+
+      // Old history of the club chat from a Telegram export: scripts/import-chat.mjs
+      if (path === '/api/import-chat' || path === '/api/chat-file') {
+        if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
+        if (path === '/api/import-chat') return json(await importChat(env, ((await req.json()) as any).items || []));
+        return json(await importChatFile(env, Number(url.searchParams.get('id')), url.searchParams.get('kind') || '', url.searchParams.get('name') || '', await req.arrayBuffer()));
       }
 
       // Posts with sound or video that the app cannot play yet: GET /api/missing?key=<WEBHOOK_SECRET>
@@ -92,6 +99,5 @@ export default {
 
   async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(sendReminders(env).then((r) => console.log('reminders', r)));
-    ctx.waitUntil(cleanGroup(env));
   }
 } satisfies ExportedHandler<Env>;

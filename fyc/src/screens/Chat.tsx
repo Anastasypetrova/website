@@ -175,8 +175,7 @@ export function Chat({ ctx }: { ctx: Ctx }) {
   function media(m: ChatMsg, inAlbum = false): ReactNode {
     if (!m.file) {
       if (!SHORT[m.kind] || m.kind === 'sticker') return null;
-      const big = ['video', 'video_note', 'audio', 'voice', 'animation'].includes(m.kind);
-      return <span className="small" style={{ opacity: 0.75 }}>{SHORT[m.kind]}{m.dur ? ` · ${mmss(m.dur)}` : ''}{big ? ' · больше 20 МБ, есть только в группе' : ''}</span>;
+      return <span className="small" style={{ opacity: 0.75 }}>{SHORT[m.kind]}{m.dur ? ` · ${mmss(m.dur)}` : ''} · пока только в группе</span>;
     }
     const fit = inAlbum ? { width: '100%', height: '100%', objectFit: 'cover' as const } : { width: '100%', maxHeight: 340, objectFit: 'cover' as const };
     switch (m.kind) {

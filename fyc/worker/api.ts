@@ -166,7 +166,7 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
         file: !!r.file_id, dur: r.dur || 0, at: r.at, hidden: !!r.hidden, avatar: !!r.avatar,
         replyTo: r.reply_to || 0, replyName: r.reply_name || '', replyText: r.reply_text || '',
         entities: r.entities ? JSON.parse(r.entities) : [], extra: r.extra ? JSON.parse(r.extra) : {},
-        album: r.album || '', fwd: r.fwd || '', edited: !!r.edited, reacts: byMsg.get(r.msg_id) || []
+        album: r.album || '', fwd: r.fwd || '', edited: !!r.edited, reacts: mergeReacts(r.hist_reacts, byMsg.get(r.msg_id) || [])
       }))
     });
   }
@@ -255,4 +255,16 @@ async function chatInfo(env: Env) {
   const v = Object.fromEntries(r.results.map((x) => [x.key, x.value]));
   const id = String(v.group_id || '').replace(/^-100/, '');
   return { link: v.group_link || '', base: id ? `https://t.me/c/${id}` : '' };
+}
+
+/** Reaction counts from the history export plus the ones the bot has seen since. */
+function mergeReacts(hist: string | null, live: { e: string; n: number; mine: boolean }[]) {
+  if (!hist) return live;
+  const out = new Map<string, { e: string; n: number; mine: boolean }>();
+  for (const h of JSON.parse(hist) as { e: string; n: number }[]) out.set(h.e, { e: h.e, n: h.n, mine: false });
+  for (const l of live) {
+    const o = out.get(l.e);
+    out.set(l.e, o ? { e: l.e, n: o.n + l.n, mine: l.mine } : l);
+  }
+  return [...out.values()].sort((a, b) => b.n - a.n);
 }

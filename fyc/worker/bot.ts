@@ -336,11 +336,82 @@ async function saveReaction(env: Env, r: any) {
   await env.DB.batch(stmts);
 }
 
-/** Keeps the chat mirror short: 30 days. */
-export async function cleanGroup(env: Env) {
-  const old = Date.now() - 30 * 86400000;
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM group_reacts WHERE msg_id IN (SELECT msg_id FROM group_msgs WHERE at < ?)').bind(old),
-    env.DB.prepare('DELETE FROM group_msgs WHERE at < ?').bind(old)
-  ]);
+/** Old messages from the export. Telegram exports carry names, not user ids: names are matched to known people. */
+export async function importChat(env: Env, items: any[]) {
+  if (!items.length) return { saved: 0 };
+  const known = await env.DB.prepare(
+    `SELECT id, TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')) AS full, first_name FROM users
+     UNION ALL SELECT DISTINCT user_id, name, name FROM group_msgs WHERE user_id > 0`
+  ).all<{ id: number; full: string; first_name: string }>();
+  const byName = new Map<string, number>();
+  for (const k of known.results) {
+    if (k.full) byName.set(k.full.toLowerCase(), k.id);
+  }
+  const standIn = (name: string) => {
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) | 0;
+    return -(Math.abs(h) % 1e9) - 1;
+  };
+  const stmts = items.map((m) => {
+    const post = /forever young club/i.test(m.name || '');
+    const uid = post ? null : byName.get(String(m.name || '').toLowerCase()) ?? standIn(m.name || '?');
+    const author = post || (uid !== null && uid > 0 && isAdmin(env, uid));
+    const extra = { ...(m.extra || {}), ...(post ? { post: true } : {}) };
+    const dur = extra.dur || null;
+    delete extra.dur;
+    return env.DB.prepare(
+      `INSERT OR IGNORE INTO group_msgs (msg_id, user_id, name, is_author, text, kind, dur, reply_to, reply_name, reply_text, at, entities, extra, fwd, hist_reacts)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(
+      m.id, uid, post ? 'Forever Young Club' : m.name || 'Участница', author ? 1 : 0, String(m.text || '').slice(0, 4000), m.kind || 'text', dur,
+      m.replyTo || null, m.replyName || null, m.replyText || null, m.at || Date.now(),
+      m.entities?.length ? JSON.stringify(m.entities) : null, Object.keys(extra).length ? JSON.stringify(extra) : null,
+      m.fwd || null, m.reacts?.length ? JSON.stringify(m.reacts) : null
+    );
+  });
+  const res = await env.DB.batch(stmts);
+  return { saved: res.reduce((n, r) => n + (r.meta?.changes || 0), 0) };
+}
+
+/** The file of one Telegram message, in the shape the chat keeps. */
+function fileOf(m: any): { file_id: string; mime: string; size: number } | null {
+  if (m.photo) {
+    const p = [...m.photo].sort((a: any, b: any) => a.width - b.width).find((x: any) => x.width >= 640) || m.photo[m.photo.length - 1];
+    return { file_id: p.file_id, mime: 'image/jpeg', size: p.file_size || 0 };
+  }
+  const f = m.voice || m.video_note || m.video || m.animation || m.audio || m.sticker || m.document;
+  if (!f) return null;
+  const mime = m.sticker ? (m.sticker.is_video ? 'video/webm' : 'image/webp') : m.video_note ? 'video/mp4' : f.mime_type || 'application/octet-stream';
+  return { file_id: m.sticker?.is_animated ? m.sticker.thumbnail?.file_id : f.file_id, mime, size: f.file_size || 0 };
+}
+
+/** Gets a file for an old chat message: forwards it from the group, or sends the copy from the export. */
+export async function importChatFile(env: Env, id: number, kind: string, name: string, body: ArrayBuffer) {
+  const admin = Number((env.ADMIN_IDS || '').split(',')[0]);
+  const group = await groupId(env);
+  if (!admin || !group || !id) return { ok: false, error: 'not configured' };
+  let msg: any;
+  try {
+    if (!body.byteLength) {
+      msg = await tg(env, 'forwardMessage', { chat_id: admin, from_chat_id: group, message_id: id, disable_notification: true });
+    } else {
+      const form = new FormData();
+      form.set('chat_id', String(admin));
+      form.set('disable_notification', 'true');
+      const field = kind === 'photo' ? 'photo' : 'document';
+      form.set(field, new File([body], name || 'file'));
+      const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${kind === 'photo' ? 'sendPhoto' : 'sendDocument'}`, { method: 'POST', body: form });
+      const data = (await res.json()) as any;
+      if (!data.ok) return { ok: false, error: data.description };
+      msg = data.result;
+    }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  await tg(env, 'deleteMessage', { chat_id: admin, message_id: msg.message_id }).catch(() => {});
+  const f = fileOf(msg);
+  if (!f?.file_id || f.size > 20 * 1024 * 1024) return { ok: false, error: 'no file or too big' };
+  const mime = kind === 'voice' && f.mime === 'application/octet-stream' ? 'audio/ogg' : f.mime;
+  await env.DB.prepare('UPDATE group_msgs SET file_id = ?, mime = ? WHERE msg_id = ?').bind(f.file_id, mime, id).run();
+  return { ok: true };
 }
