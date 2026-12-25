@@ -233,8 +233,12 @@ function describe(m: any): { kind: string; text: string; file_id?: string; mime?
   const small = (f: any) => (f.file_size || 0) <= 20e6 ? f.file_id : undefined;
   if (m.video_note) return { kind: 'video_note', text, file_id: small(m.video_note), mime: 'video/mp4', dur: m.video_note.duration };
   if (m.video) return { kind: 'video', text, file_id: small(m.video), mime: m.video.mime_type || 'video/mp4', dur: m.video.duration };
-  if (m.animation) return { kind: 'animation', text };
-  if (m.audio) return { kind: 'audio', text: text || m.audio.title || '', dur: m.audio.duration };
+  if (m.animation) return { kind: 'animation', text, file_id: small(m.animation), mime: m.animation.mime_type || 'video/mp4' };
+  if (m.audio) return { kind: 'audio', text: text || m.audio.title || '', file_id: small(m.audio), mime: m.audio.mime_type || 'audio/mpeg', dur: m.audio.duration };
+  if (m.document && /^(audio|video)\//.test(m.document.mime_type || '')) {
+    const kind = m.document.mime_type.startsWith('audio/') ? 'audio' : 'video';
+    return { kind, text: text || m.document.file_name || '', file_id: small(m.document), mime: m.document.mime_type };
+  }
   if (m.sticker) return { kind: 'sticker', text: m.sticker.emoji || '' };
   if (m.document) return { kind: 'document', text: text || m.document.file_name || '' };
   if (m.poll) return { kind: 'poll', text: m.poll.question || '' };

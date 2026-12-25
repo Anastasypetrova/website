@@ -80,13 +80,20 @@ export function Chat({ ctx }: { ctx: Ctx }) {
               {m.kind === 'video_note' && m.file && (
                 <video controls playsInline preload="metadata" src={file(m.id)} style={{ width: 200, height: 200, borderRadius: '50%', objectFit: 'cover', background: '#000' }} />
               )}
+              {m.kind === 'audio' && m.file && (
+                <audio controls preload="none" src={file(m.id)} style={{ width: 240, maxWidth: '100%', height: 40 }} />
+              )}
+              {m.kind === 'animation' && m.file && (
+                <video autoPlay loop muted playsInline src={file(m.id)} style={{ width: '100%', maxWidth: 240, borderRadius: 12 }} />
+              )}
               {m.kind === 'video' && m.file && (
                 <video controls playsInline preload="metadata" src={file(m.id)} style={{ width: '100%', maxWidth: 280, borderRadius: 12, background: '#000' }} />
               )}
-              {LABEL[m.kind] && !(m.file && ['photo', 'voice', 'video_note', 'video'].includes(m.kind)) && (
-                <button className="link-btn" onClick={() => inTelegram(m.id)} style={{ alignSelf: 'flex-start', color: 'inherit' }}>
-                  {LABEL[m.kind]}{m.dur ? ` · ${mmss(m.dur)}` : ''} · открыть
-                </button>
+              {LABEL[m.kind] && !m.file && (
+                <span className="small" style={{ opacity: 0.75 }}>
+                  {LABEL[m.kind]}{m.dur ? ` · ${mmss(m.dur)}` : ''}
+                  {['video', 'video_note', 'audio', 'voice'].includes(m.kind) ? ' · больше 20 МБ, есть только в группе' : ' · есть в группе'}
+                </span>
               )}
               {m.text && <div style={m.kind === 'sticker' ? { fontSize: 40, lineHeight: 1 } : undefined}>{m.text}</div>}
               <div className="row tiny" style={{ gap: 12, justifyContent: 'flex-end', opacity: 0.7 }}>
