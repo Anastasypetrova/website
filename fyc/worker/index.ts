@@ -33,6 +33,16 @@ export default {
         return json(await backfillMedia(env, admin, Number(url.searchParams.get('n')) || 20));
       }
 
+      // Posts with sound or video that the app cannot play yet: GET /api/missing?key=<WEBHOOK_SECRET>
+      if (path === '/api/missing') {
+        if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
+        const r = await env.DB.prepare(
+          `SELECT id, title, kind FROM materials WHERE kind IN ('audio','video') AND youtube = ''
+             AND (file_id IS NULL OR file_id = '' OR file_size > 20 * 1024 * 1024) ORDER BY id`
+        ).all();
+        return json(r.results);
+      }
+
       // Attach a smaller copy of a big file to an old post: POST /api/upload?key=<WEBHOOK_SECRET>&id=<post>&name=<file>
       // The bot sends it silently to the first admin, keeps Telegram's file id and deletes the message.
       if (path === '/api/upload' && req.method === 'POST') {
@@ -40,7 +50,7 @@ export default {
         const admin = Number((env.ADMIN_IDS || '').split(',')[0]);
         const id = Number(url.searchParams.get('id'));
         const name = url.searchParams.get('name') || 'audio.m4a';
-        const mime = name.endsWith('.ogg') ? 'audio/ogg' : 'audio/mp4';
+        const mime = name.endsWith('.ogg') ? 'audio/ogg' : name.endsWith('.mp4') ? 'video/mp4' : 'audio/mp4';
         const form = new FormData();
         form.set('chat_id', String(admin));
         form.set('disable_notification', 'true');
