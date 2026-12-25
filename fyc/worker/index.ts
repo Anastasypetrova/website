@@ -1,5 +1,5 @@
 import { HttpError, json, type Env } from './env';
-import { authenticate, groupFile, media, memberRoutes } from './api';
+import { authenticate, avatarFile, groupFile, media, memberRoutes } from './api';
 import { adminRoutes } from './admin';
 import { backfillMedia, cleanGroup, handleUpdate, sendReminders, setup } from './bot';
 import { serveStatic } from './static';
@@ -66,6 +66,9 @@ export default {
         await env.DB.prepare('UPDATE materials SET file_id = ?, file_size = ?, mime = ? WHERE id = ?').bind(f.file_id, f.file_size, mime, id).run();
         return json({ id, file_size: f.file_size, mime });
       }
+
+      const av = path.match(/^\/api\/avatar\/(\d+)$/);
+      if (av && req.method === 'GET') return await avatarFile(env, req, Number(av[1]));
 
       const gf = path.match(/^\/api\/gfile\/(\d+)$/);
       if (gf && req.method === 'GET') return await groupFile(env, req, Number(gf[1]));

@@ -22,7 +22,12 @@ export interface Session {
 export interface Material {
   id: number; title: string; text: string; sec: string; kind: string; tags: string[]; dur: string; pinned: boolean; url: string; playable: boolean; youtube: string;
 }
-export interface ChatMsg { id: number; mine: boolean; author: string; isAuthor: boolean; text: string; kind: string; file: boolean; dur: number; at: number; quote: string; hidden: boolean }
+export interface Entity { type: string; offset: number; length: number; url?: string; user?: { id: number } }
+export interface ChatMsg {
+  id: number; uid: number; mine: boolean; author: string; isAuthor: boolean; text: string; kind: string; file: boolean; dur: number; at: number;
+  hidden: boolean; avatar: boolean; replyTo: number; replyName: string; replyText: string; entities: Entity[]; extra: Record<string, any>;
+  album: string; fwd: string; edited: boolean; reacts: { e: string; n: number; mine: boolean }[];
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {

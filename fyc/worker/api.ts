@@ -142,15 +142,33 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
 
   if (path === '/api/chat' && m === 'GET') {
     const admin = isAdmin(env, uid);
+    const before = Number(new URL(req.url).searchParams.get('before')) || 0;
     const rows = await env.DB.prepare(
-      `SELECT msg_id, user_id, name, is_author, text, kind, file_id, dur, reply_name, reply_text, at, hidden
-       FROM group_msgs ${admin ? '' : 'WHERE hidden = 0'} ORDER BY msg_id DESC LIMIT 150`
-    ).all<any>();
-    return json(rows.results.reverse().map((r) => ({
-      id: r.msg_id, mine: r.user_id === uid, author: r.name, isAuthor: !!r.is_author, text: r.text, kind: r.kind,
-      file: !!r.file_id, dur: r.dur || 0, at: r.at, hidden: !!r.hidden,
-      quote: r.reply_name ? `${r.reply_name}: ${r.reply_text || ''}` : ''
-    })));
+      `SELECT g.*, a.file_id AS avatar FROM group_msgs g LEFT JOIN group_avatars a ON a.user_id = g.user_id
+       WHERE ${admin ? '1' : 'g.hidden = 0'} ${before ? 'AND g.msg_id < ?' : ''} ORDER BY g.msg_id DESC LIMIT 80`
+    ).bind(...(before ? [before] : [])).all<any>();
+    const ids = rows.results.map((r) => r.msg_id);
+    const reacts = ids.length
+      ? await env.DB.prepare(
+          `SELECT msg_id, emoji, COUNT(*) AS n, MAX(user_id = ?) AS mine FROM group_reacts WHERE msg_id IN (${ids.map(() => '?').join(',')})
+           GROUP BY msg_id, emoji ORDER BY n DESC`
+        ).bind(uid, ...ids).all<any>()
+      : { results: [] as any[] };
+    const byMsg = new Map<number, { e: string; n: number; mine: boolean }[]>();
+    for (const r of reacts.results) {
+      if (!byMsg.has(r.msg_id)) byMsg.set(r.msg_id, []);
+      byMsg.get(r.msg_id)!.push({ e: r.emoji, n: r.n, mine: !!r.mine });
+    }
+    return json({
+      more: rows.results.length === 80,
+      items: rows.results.reverse().map((r) => ({
+        id: r.msg_id, uid: r.user_id || 0, mine: r.user_id === uid, author: r.name, isAuthor: !!r.is_author, text: r.text, kind: r.kind,
+        file: !!r.file_id, dur: r.dur || 0, at: r.at, hidden: !!r.hidden, avatar: !!r.avatar,
+        replyTo: r.reply_to || 0, replyName: r.reply_name || '', replyText: r.reply_text || '',
+        entities: r.entities ? JSON.parse(r.entities) : [], extra: r.extra ? JSON.parse(r.extra) : {},
+        album: r.album || '', fwd: r.fwd || '', edited: !!r.edited, reacts: byMsg.get(r.msg_id) || []
+      }))
+    });
   }
 
   mt = path.match(/^\/api\/chat\/(\d+)\/(hide|show)$/);
@@ -171,6 +189,17 @@ export async function media(env: Env, req: Request, id: number): Promise<Respons
   if (row?.r2_key && env.AUDIO) return fromBucket(env, req, row.r2_key, row.mime);
   if (!row?.file_id) return new Response('not found', { status: 404 });
   return streamFile(env, req, row.file_id, row.mime);
+}
+
+/** Profile photo of a chat member: /api/avatar/<user>?t=<media token> */
+export async function avatarFile(env: Env, req: Request, userId: number): Promise<Response> {
+  const uid = await checkMediaToken(env, new URL(req.url).searchParams.get('t') || '');
+  if (!uid) return new Response('forbidden', { status: 403 });
+  const row = await env.DB.prepare('SELECT file_id FROM group_avatars WHERE user_id = ?').bind(userId).first<{ file_id: string }>();
+  if (!row?.file_id) return new Response('not found', { status: 404 });
+  const res = await streamFile(env, req, row.file_id, 'image/jpeg');
+  res.headers.set('cache-control', 'private, max-age=86400');
+  return res;
 }
 
 /** Photo or voice message from the club chat: /api/gfile/<msg>?t=<media token> */

@@ -151,6 +151,24 @@ CREATE TABLE IF NOT EXISTS group_msgs (
   reply_name TEXT,
   reply_text TEXT,
   at INTEGER NOT NULL,
-  hidden INTEGER NOT NULL DEFAULT 0
+  hidden INTEGER NOT NULL DEFAULT 0,
+  entities TEXT,                       -- Telegram formatting (bold, links, spoilers…) as JSON
+  extra TEXT,                          -- JSON: photo size, file name, poll options, channel post flag…
+  album TEXT,                          -- media_group_id: photos sent together
+  fwd TEXT,                            -- "forwarded from"
+  edited INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS group_msgs_at ON group_msgs (at);
+
+CREATE TABLE IF NOT EXISTS group_reacts (
+  msg_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  emoji TEXT NOT NULL,
+  PRIMARY KEY (msg_id, user_id, emoji)
+);
+
+CREATE TABLE IF NOT EXISTS group_avatars (
+  user_id INTEGER PRIMARY KEY,
+  file_id TEXT,
+  checked_at INTEGER NOT NULL
+);

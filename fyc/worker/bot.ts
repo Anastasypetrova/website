@@ -97,6 +97,11 @@ export async function handleUpdate(env: Env, u: any) {
     return;
   }
 
+  if (u.message_reaction && String(u.message_reaction.chat?.id) === (await groupId(env))) {
+    await saveReaction(env, u.message_reaction);
+    return;
+  }
+
   const gm = u.message || u.edited_message;
   if (gm && gm.chat?.type !== 'private' && String(gm.chat?.id) === (await groupId(env))) {
     await saveGroupMessage(env, gm, !!u.edited_message);
@@ -124,7 +129,7 @@ export async function setup(env: Env) {
   out.webhook = await tg(env, 'setWebhook', {
     url: `${env.APP_URL}/bot/${env.WEBHOOK_SECRET}`,
     secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ['message', 'edited_message', 'channel_post', 'edited_channel_post', 'chat_member'],
+    allowed_updates: ['message', 'edited_message', 'message_reaction', 'channel_post', 'edited_channel_post', 'chat_member'],
     drop_pending_updates: true
   });
   out.menu = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Клуб', web_app: { url: env.APP_URL } } });
@@ -223,53 +228,119 @@ function senderName(m: any): string {
   return [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Участница';
 }
 
-function describe(m: any): { kind: string; text: string; file_id?: string; mime?: string; dur?: number } {
+const small = (f: any) => (f && (f.file_size || 0) <= 20e6 ? f.file_id : undefined);
+
+type Described = { kind: string; text: string; entities?: any[]; file_id?: string; mime?: string; dur?: number; extra?: Record<string, unknown> };
+
+/** Everything the app needs to draw a message the way Telegram does. */
+function describe(m: any): Described {
   const text = m.text || m.caption || '';
+  const entities = m.entities || m.caption_entities || undefined;
+  const base = { text, entities };
   if (m.photo) {
     const p = [...m.photo].sort((a: any, b: any) => a.width - b.width).find((x: any) => x.width >= 640) || m.photo[m.photo.length - 1];
-    return { kind: 'photo', text, file_id: p.file_id, mime: 'image/jpeg' };
+    return { ...base, kind: 'photo', file_id: p.file_id, mime: 'image/jpeg', extra: { w: p.width, h: p.height, spoiler: !!m.has_media_spoiler } };
   }
-  if (m.voice) return { kind: 'voice', text, file_id: m.voice.file_size <= 20e6 ? m.voice.file_id : undefined, mime: m.voice.mime_type || 'audio/ogg', dur: m.voice.duration };
-  const small = (f: any) => (f.file_size || 0) <= 20e6 ? f.file_id : undefined;
-  if (m.video_note) return { kind: 'video_note', text, file_id: small(m.video_note), mime: 'video/mp4', dur: m.video_note.duration };
-  if (m.video) return { kind: 'video', text, file_id: small(m.video), mime: m.video.mime_type || 'video/mp4', dur: m.video.duration };
-  if (m.animation) return { kind: 'animation', text, file_id: small(m.animation), mime: m.animation.mime_type || 'video/mp4' };
-  if (m.audio) return { kind: 'audio', text: text || m.audio.title || '', file_id: small(m.audio), mime: m.audio.mime_type || 'audio/mpeg', dur: m.audio.duration };
-  if (m.document && /^(audio|video)\//.test(m.document.mime_type || '')) {
-    const kind = m.document.mime_type.startsWith('audio/') ? 'audio' : 'video';
-    return { kind, text: text || m.document.file_name || '', file_id: small(m.document), mime: m.document.mime_type };
+  if (m.voice) return { ...base, kind: 'voice', file_id: small(m.voice), mime: m.voice.mime_type || 'audio/ogg', dur: m.voice.duration };
+  if (m.video_note) return { ...base, kind: 'video_note', file_id: small(m.video_note), mime: 'video/mp4', dur: m.video_note.duration };
+  if (m.video) return { ...base, kind: 'video', file_id: small(m.video), mime: m.video.mime_type || 'video/mp4', dur: m.video.duration, extra: { w: m.video.width, h: m.video.height } };
+  if (m.animation) return { ...base, kind: 'animation', file_id: small(m.animation), mime: m.animation.mime_type || 'video/mp4', extra: { w: m.animation.width, h: m.animation.height } };
+  if (m.audio) return { ...base, kind: 'audio', file_id: small(m.audio), mime: m.audio.mime_type || 'audio/mpeg', dur: m.audio.duration, extra: { title: m.audio.title || m.audio.file_name || 'Аудио', performer: m.audio.performer || '' } };
+  if (m.sticker) {
+    const st = m.sticker;
+    // animated (.tgs) stickers need a Lottie player: their still preview is shown instead
+    if (st.is_animated) return { kind: 'sticker', text: st.emoji || '', file_id: small(st.thumbnail), mime: 'image/webp' };
+    return { kind: 'sticker', text: st.emoji || '', file_id: small(st), mime: st.is_video ? 'video/webm' : 'image/webp', extra: { video: !!st.is_video } };
   }
-  if (m.sticker) return { kind: 'sticker', text: m.sticker.emoji || '' };
-  if (m.document) return { kind: 'document', text: text || m.document.file_name || '' };
-  if (m.poll) return { kind: 'poll', text: m.poll.question || '' };
-  return { kind: 'text', text };
+  if (m.document) {
+    const d = m.document, mime = d.mime_type || '';
+    if (/^(audio|video)\//.test(mime)) {
+      const kind = mime.startsWith('audio/') ? 'audio' : 'video';
+      return { ...base, kind, file_id: small(d), mime, extra: { title: d.file_name || '' } };
+    }
+    if (/^image\//.test(mime) && mime !== 'image/svg+xml') return { ...base, kind: 'photo', file_id: small(d), mime, extra: { name: d.file_name } };
+    return { ...base, kind: 'document', extra: { name: d.file_name || 'Файл', size: d.file_size || 0 } };
+  }
+  if (m.poll) return { kind: 'poll', text: m.poll.question || '', extra: { options: (m.poll.options || []).map((o: any) => o.text), quiz: m.poll.type === 'quiz', anonymous: !!m.poll.is_anonymous } };
+  if (m.location) return { kind: 'location', text: m.venue?.title || '', extra: { lat: m.location.latitude, lon: m.location.longitude } };
+  if (m.contact) return { kind: 'contact', text: [m.contact.first_name, m.contact.last_name].filter(Boolean).join(' ') };
+  if (m.dice) return { kind: 'text', text: m.dice.emoji };
+  return { ...base, kind: 'text' };
+}
+
+function forwardedFrom(m: any): string {
+  const o = m.forward_origin;
+  if (!o) return '';
+  if (o.type === 'user') return [o.sender_user?.first_name, o.sender_user?.last_name].filter(Boolean).join(' ');
+  if (o.type === 'hidden_user') return o.sender_user_name || '';
+  if (o.type === 'chat') return o.sender_chat?.title || '';
+  if (o.type === 'channel') return o.chat?.title || '';
+  return '';
 }
 
 /** Saves a message of the club's discussion group so the app can show the chat. */
 async function saveGroupMessage(env: Env, m: any, edited: boolean) {
-  // copies of channel posts and service messages (joins, pins…) are not part of the conversation
-  if (m.is_automatic_forward || m.new_chat_members || m.left_chat_member || m.pinned_message || m.new_chat_title) return;
-  if (typeof m.text === 'string' && m.text.startsWith('/')) return;
+  // service messages (joins, pins, title changes…) are not part of the conversation
+  if (m.new_chat_members || m.left_chat_member || m.pinned_message || m.new_chat_title || m.new_chat_photo || m.forum_topic_created) return;
+  if (typeof m.text === 'string' && /^\/\w+(@\w+)?$/.test(m.text.trim())) return;
   const d = describe(m);
   if (!d.text && d.kind === 'text') return;
   if (edited) {
-    await env.DB.prepare('UPDATE group_msgs SET text = ? WHERE msg_id = ?').bind(d.text.slice(0, 4000), m.message_id).run();
+    await env.DB.prepare('UPDATE group_msgs SET text = ?, entities = ?, edited = 1 WHERE msg_id = ?')
+      .bind(d.text.slice(0, 4000), d.entities ? JSON.stringify(d.entities) : null, m.message_id).run();
     return;
   }
   const r = m.reply_to_message;
   const isReply = r && !(m.is_topic_message && r.forum_topic_created);
-  const author = !!m.sender_chat && String(m.sender_chat.id) === env.CHANNEL_ID || (m.from && isAdmin(env, m.from.id));
+  const post = !!m.is_automatic_forward;
+  const author = post || (!!m.sender_chat && String(m.sender_chat.id) === env.CHANNEL_ID) || (m.from && isAdmin(env, m.from.id));
+  const extra = { ...(d.extra || {}), ...(post ? { post: true } : {}), ...(m.quote?.text ? { quote: m.quote.text } : {}) };
   await env.DB.prepare(
-    `INSERT OR IGNORE INTO group_msgs (msg_id, user_id, name, is_author, text, kind, file_id, mime, dur, reply_to, reply_name, reply_text, at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    `INSERT OR IGNORE INTO group_msgs (msg_id, user_id, name, is_author, text, kind, file_id, mime, dur, reply_to, reply_name, reply_text, at,
+       entities, extra, album, fwd)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).bind(
-    m.message_id, m.from?.id || null, senderName(m), author ? 1 : 0, d.text.slice(0, 4000), d.kind, d.file_id || null, d.mime || null, d.dur || null,
+    m.message_id, post ? null : m.from?.id || null, post ? m.sender_chat?.title || 'Forever Young Club' : senderName(m), author ? 1 : 0,
+    d.text.slice(0, 4000), d.kind, d.file_id || null, d.mime || null, d.dur || null,
     isReply ? r.message_id : null, isReply ? (r.is_automatic_forward ? 'Пост канала' : senderName(r)) : null,
-    isReply ? (describe(r).text || '').slice(0, 140) : null, m.date * 1000
+    isReply ? (m.quote?.text || describe(r).text || LABELS[describe(r).kind] || '').slice(0, 140) : null, m.date * 1000,
+    d.entities ? JSON.stringify(d.entities) : null, Object.keys(extra).length ? JSON.stringify(extra) : null,
+    m.media_group_id || null, forwardedFrom(m) || null
   ).run();
+  if (m.from && !post && !m.sender_chat) await refreshAvatar(env, m.from.id);
+}
+
+const LABELS: Record<string, string> = { photo: 'Фото', voice: 'Голосовое', video_note: 'Кружок', video: 'Видео', animation: 'GIF', audio: 'Аудио', sticker: 'Стикер', document: 'Файл', poll: 'Опрос', location: 'Место', contact: 'Контакт' };
+
+/** Profile photo of a chat member, checked at most once a week. */
+async function refreshAvatar(env: Env, userId: number) {
+  const row = await env.DB.prepare('SELECT checked_at FROM group_avatars WHERE user_id = ?').bind(userId).first<{ checked_at: number }>();
+  if (row && Date.now() - row.checked_at < 7 * 86400000) return;
+  let fileId: string | null = null;
+  try {
+    const p = await tg(env, 'getUserProfilePhotos', { user_id: userId, limit: 1 });
+    const sizes = p.photos?.[0];
+    if (sizes?.length) fileId = ([...sizes].sort((a: any, b: any) => a.width - b.width).find((x: any) => x.width >= 160) || sizes[sizes.length - 1]).file_id;
+  } catch { /* hidden by privacy settings */ }
+  await env.DB.prepare('INSERT INTO group_avatars (user_id, file_id, checked_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET file_id = excluded.file_id, checked_at = excluded.checked_at')
+    .bind(userId, fileId, Date.now()).run();
+}
+
+/** Someone put or removed a reaction in the club chat. */
+async function saveReaction(env: Env, r: any) {
+  const uid = r.user?.id || r.actor_chat?.id;
+  if (!uid) return;
+  const emo = (x: any) => (x.type === 'emoji' ? x.emoji : x.type === 'paid' ? '⭐️' : '❤️');
+  const stmts = [env.DB.prepare('DELETE FROM group_reacts WHERE msg_id = ? AND user_id = ?').bind(r.message_id, uid)];
+  for (const x of r.new_reaction || []) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO group_reacts (msg_id, user_id, emoji) VALUES (?, ?, ?)').bind(r.message_id, uid, emo(x)));
+  await env.DB.batch(stmts);
 }
 
 /** Keeps the chat mirror short: 30 days. */
 export async function cleanGroup(env: Env) {
-  await env.DB.prepare('DELETE FROM group_msgs WHERE at < ?').bind(Date.now() - 30 * 86400000).run();
+  const old = Date.now() - 30 * 86400000;
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM group_reacts WHERE msg_id IN (SELECT msg_id FROM group_msgs WHERE at < ?)').bind(old),
+    env.DB.prepare('DELETE FROM group_msgs WHERE at < ?').bind(old)
+  ]);
 }
