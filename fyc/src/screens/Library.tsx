@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from '../App';
 import { api, type Material, type Me } from '../api';
-import { openLink } from '../tg';
+import { openLink, recall, remember } from '../tg';
+import { YouTube } from '../youtube';
 import { ArtTile, Icon, Loading } from '../ui';
 import { usePlayer } from '../player';
 import { GuideBlock } from './Guide';
@@ -21,7 +22,8 @@ type View = { kind: 'start' } | { kind: 'section'; id: string } | { kind: 'tag';
 
 export function Library({ ctx, guide, onGuideShown, openId }: { ctx: Ctx; guide?: { dir?: Dir; n: number } | null; onGuideShown?: () => void; openId?: number }) {
   const [items, setItems] = useState<Material[] | null>(cache);
-  const [view, setView] = useState<View>(openId ? { kind: 'item', id: openId, from: { kind: 'start' } } : { kind: 'start' });
+  const [view, setView] = useState<View>(() => openId ? { kind: 'item', id: openId, from: { kind: 'start' } } : guide ? { kind: 'start' } : recall<View>('lib-view') || { kind: 'start' });
+  useEffect(() => remember('lib-view', view), [view]);
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -268,16 +270,11 @@ function Item({ ctx, m, list, onBack }: { ctx: Ctx; m: Material; list: Material[
         <Icon name="back" size={18} /> Назад
       </button>
       {m.youtube ? (
-        <div style={{ position: 'relative', width: '100%', paddingTop: '56.25%', borderRadius: 22, overflow: 'hidden', background: '#000' }}>
-          <iframe src={`https://www.youtube-nocookie.com/embed/${m.youtube}?rel=0&modestbranding=1&playsinline=1`} title={m.title}
-            allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
-            onLoad={() => api(`/api/plays/${m.id}`, { method: 'POST', body: { finished: false } }).catch(() => {})}
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }} />
-        </div>
+        <YouTube id={m.youtube} title={m.title} onStart={() => api(`/api/plays/${m.id}`, { method: 'POST', body: { finished: false } }).catch(() => {})} />
       ) : m.kind === 'video' && m.playable ? (
         <video controls playsInline preload="metadata" src={`/api/media/${m.id}?t=${encodeURIComponent(ctx.session.mediaToken)}`}
           onPlay={() => { player.current && player.playing && player.toggle(); api(`/api/plays/${m.id}`, { method: 'POST', body: { finished: false } }).catch(() => {}); }}
-          onEnded={() => api<{ earned: number; me: Me | null }>(`/api/plays/${m.id}`, { method: 'POST', body: { finished: true } }).then((r) => { if (r.me) { ctx.setMe(r.me); ctx.toast(`Досмотрела! +${r.earned} баллов в Энергию`); } }).catch(() => {})}
+          onEnded={() => api(`/api/plays/${m.id}`, { method: 'POST', body: { finished: true } }).catch(() => {})}
           style={{ width: '100%', maxHeight: 420, borderRadius: 22, background: '#000' }} />
       ) : (
         <div style={{ background: s.tile, borderRadius: 28, minHeight: 180, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -301,10 +298,12 @@ function Item({ ctx, m, list, onBack }: { ctx: Ctx; m: Material; list: Material[
         {m.playable ? null : (
           <p className="small muted" style={{ margin: 0 }}>Этот файл пока слишком большой для приложения, скоро он будет играть здесь.</p>
         )}
-        <button className={m.playable || m.kind === 'text' ? 'btn ghost' : 'btn'} onClick={openInChannel}>
-          <Icon name="external" size={18} />
-          {m.kind === 'audio' ? 'Открыть в канале' : m.kind === 'video' ? 'Смотреть в канале' : 'Читать в канале'}
-        </button>
+        {!m.playable && (
+          <button className="btn" onClick={openInChannel}>
+            <Icon name="external" size={18} />
+            {m.kind === 'audio' ? 'Открыть в канале' : m.kind === 'video' ? 'Смотреть в канале' : 'Читать в канале'}
+          </button>
+        )}
         <button className="btn ghost" onClick={toggleSave} aria-pressed={saved}>
           <Icon name="bookmark" size={18} style={{ fill: saved ? 'currentColor' : 'none' }} />
           {saved ? 'Сохранено' : 'Сохранить'}

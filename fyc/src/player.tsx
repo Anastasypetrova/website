@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, type Material, type Me } from './api';
 import { AVATAR } from './art';
 import { Icon } from './ui';
+import { guardClose, recall, remember } from './tg';
 
 /**
  * One audio player for the whole app: a queue of podcasts that play one after another,
@@ -25,8 +26,10 @@ export const usePlayer = () => useContext(Ctx)!;
 
 export function PlayerProvider({ mediaToken, onEarned, children }: { mediaToken: string; onEarned: (me: Me, points: number) => void; children: ReactNode }) {
   const audio = useRef<HTMLAudioElement>(null);
-  const [queue, setQueue] = useState<Material[]>([]);
-  const [index, setIndex] = useState(0);
+  // come back to the same podcast and minute after a trip to Telegram (paused: browsers need a tap to start sound)
+  const saved = useRef(recall<{ queue: Material[]; index: number; time: number }>('player', 24 * 60));
+  const [queue, setQueue] = useState<Material[]>(() => saved.current?.queue || []);
+  const [index, setIndex] = useState(() => saved.current?.index || 0);
   const [playing, setPlaying] = useState(false);
   const current = queue[index] || null;
   const reported = useRef(new Set<number>());
@@ -44,6 +47,13 @@ export function PlayerProvider({ mediaToken, onEarned, children }: { mediaToken:
     const a = audio.current;
     if (!a || !current) return;
     a.src = `/api/media/${current.id}?t=${encodeURIComponent(mediaToken)}`;
+    const resume = saved.current;
+    saved.current = null;
+    if (resume && resume.queue[resume.index]?.id === current.id) {
+      a.addEventListener('loadedmetadata', () => { a.currentTime = resume.time; }, { once: true });
+      a.load();
+      return;
+    }
     a.play().catch(() => setPlaying(false));
     if (!reported.current.has(current.id)) {
       reported.current.add(current.id);
@@ -75,7 +85,20 @@ export function PlayerProvider({ mediaToken, onEarned, children }: { mediaToken:
     audio.current?.pause();
     setQueue([]);
     setIndex(0);
+    remember('player', null);
   }, []);
+
+  // remember the place every few seconds and when the app is hidden
+  useEffect(() => {
+    if (!queue.length) return;
+    const save = () => remember('player', { queue, index, time: audio.current?.currentTime || 0 });
+    save();
+    const i = setInterval(save, 5000);
+    document.addEventListener('visibilitychange', save);
+    return () => { clearInterval(i); document.removeEventListener('visibilitychange', save); };
+  }, [queue, index]);
+
+  useEffect(() => guardClose(playing), [playing]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;

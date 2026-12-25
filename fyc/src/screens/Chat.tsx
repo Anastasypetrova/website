@@ -77,7 +77,13 @@ export function Chat({ ctx }: { ctx: Ctx }) {
               {m.kind === 'voice' && m.file && (
                 <audio controls preload="none" src={file(m.id)} style={{ width: 240, maxWidth: '100%', height: 40 }} />
               )}
-              {LABEL[m.kind] && !(m.file && (m.kind === 'photo' || m.kind === 'voice')) && (
+              {m.kind === 'video_note' && m.file && (
+                <video controls playsInline preload="metadata" src={file(m.id)} style={{ width: 200, height: 200, borderRadius: '50%', objectFit: 'cover', background: '#000' }} />
+              )}
+              {m.kind === 'video' && m.file && (
+                <video controls playsInline preload="metadata" src={file(m.id)} style={{ width: '100%', maxWidth: 280, borderRadius: 12, background: '#000' }} />
+              )}
+              {LABEL[m.kind] && !(m.file && ['photo', 'voice', 'video_note', 'video'].includes(m.kind)) && (
                 <button className="link-btn" onClick={() => inTelegram(m.id)} style={{ alignSelf: 'flex-start', color: 'inherit' }}>
                   {LABEL[m.kind]}{m.dur ? ` · ${mmss(m.dur)}` : ''} · открыть
                 </button>

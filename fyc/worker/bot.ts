@@ -230,8 +230,9 @@ function describe(m: any): { kind: string; text: string; file_id?: string; mime?
     return { kind: 'photo', text, file_id: p.file_id, mime: 'image/jpeg' };
   }
   if (m.voice) return { kind: 'voice', text, file_id: m.voice.file_size <= 20e6 ? m.voice.file_id : undefined, mime: m.voice.mime_type || 'audio/ogg', dur: m.voice.duration };
-  if (m.video_note) return { kind: 'video_note', text, dur: m.video_note.duration };
-  if (m.video) return { kind: 'video', text, dur: m.video.duration };
+  const small = (f: any) => (f.file_size || 0) <= 20e6 ? f.file_id : undefined;
+  if (m.video_note) return { kind: 'video_note', text, file_id: small(m.video_note), mime: 'video/mp4', dur: m.video_note.duration };
+  if (m.video) return { kind: 'video', text, file_id: small(m.video), mime: m.video.mime_type || 'video/mp4', dur: m.video.duration };
   if (m.animation) return { kind: 'animation', text };
   if (m.audio) return { kind: 'audio', text: text || m.audio.title || '', dur: m.audio.duration };
   if (m.sticker) return { kind: 'sticker', text: m.sticker.emoji || '' };

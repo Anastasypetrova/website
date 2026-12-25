@@ -13,6 +13,9 @@ type WebApp = {
   HapticFeedback?: { impactOccurred(s: string): void; notificationOccurred(s: string): void };
   BackButton?: { show(): void; hide(): void; onClick(cb: () => void): void; offClick(cb: () => void): void };
   isVersionAtLeast?(v: string): boolean;
+  disableVerticalSwipes?(): void;
+  enableClosingConfirmation?(): void;
+  disableClosingConfirmation?(): void;
 };
 
 export const webApp: WebApp | null = (window as any).Telegram?.WebApp?.initData !== undefined ? (window as any).Telegram.WebApp : null;
@@ -20,6 +23,26 @@ export const webApp: WebApp | null = (window as any).Telegram?.WebApp?.initData 
 export function initTelegram() {
   webApp?.ready();
   webApp?.expand();
+  // a downward swipe while scrolling must not fold the app
+  try { if (webApp?.isVersionAtLeast?.('7.7')) webApp.disableVerticalSwipes?.(); } catch { /* older Telegram */ }
+}
+
+/** Ask before closing while something is playing, so a stray tap does not stop a podcast. */
+export function guardClose(on: boolean) {
+  try { on ? webApp?.enableClosingConfirmation?.() : webApp?.disableClosingConfirmation?.(); } catch { /* older Telegram */ }
+}
+
+/** Small memory of where the person was, so leaving for Telegram and coming back lands in the same place. */
+export function remember<T>(key: string, value: T) {
+  try { localStorage.setItem('fyc-' + key, JSON.stringify({ v: value, at: Date.now() })); } catch { /* storage full or blocked */ }
+}
+export function recall<T>(key: string, maxAgeMin = 180): T | null {
+  try {
+    const r = JSON.parse(localStorage.getItem('fyc-' + key) || 'null');
+    return r && Date.now() - r.at < maxAgeMin * 60000 ? (r.v as T) : null;
+  } catch {
+    return null;
+  }
 }
 
 export const initData = () => webApp?.initData || '';

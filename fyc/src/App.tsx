@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Dir, type Me, type Session } from './api';
 import { AVATAR } from './art';
-import { setChrome, webApp } from './tg';
+import { setChrome, webApp, recall, remember } from './tg';
 import { Icon, ICONS, Loading } from './ui';
 import { Home } from './screens/Home';
 import { Library } from './screens/Library';
@@ -44,7 +44,7 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<{ status: number; text: string } | null>(null);
-  const [tab, setTab] = useState<Tab>('home');
+  const [tab, setTab] = useState<Tab>(() => recall<Tab>('tab') || 'home');
   const [back, setBack] = useState<Tab>('home');
   const [toastText, setToastText] = useState('');
   const [welcome, setWelcome] = useState(() => !localStorage.getItem('fyc-welcomed'));
@@ -55,6 +55,11 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('fyc-theme', theme);
+  }, [theme]);
+  useEffect(() => {
+    if (tab !== 'admin') remember('tab', tab);
+  }, [tab]);
+  useEffect(() => {
     setChrome(BG[theme]);
   }, [theme]);
 
