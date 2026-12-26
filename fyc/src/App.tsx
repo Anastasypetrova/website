@@ -12,8 +12,9 @@ import { Admin } from './screens/Admin';
 import { MiniPlayer, PlayerProvider } from './player';
 import { Welcome } from './screens/Guide';
 import { Club } from './screens/Club';
+import { Food } from './screens/Food';
 
-export type Tab = 'home' | 'challenges' | 'library' | 'chat' | 'groups' | 'club' | 'profile' | 'admin';
+export type Tab = 'home' | 'challenges' | 'library' | 'chat' | 'groups' | 'club' | 'profile' | 'admin' | 'food';
 
 const NAV: { id: Tab; label: string; icon: keyof typeof ICONS }[] = [
   { id: 'home', label: 'Главная', icon: 'home' },
@@ -91,7 +92,7 @@ export function App() {
 
   const go = useCallback((t: Tab) => {
     setTab((cur) => {
-      if (t === 'profile' || t === 'admin') setBack(cur === 'profile' || cur === 'admin' ? 'home' : cur);
+      if (t === 'profile' || t === 'admin' || t === 'food') setBack(cur === 'profile' || cur === 'admin' || cur === 'food' ? 'home' : cur);
       return t;
     });
     document.querySelector('.scroll')?.scrollTo(0, 0);
@@ -102,7 +103,7 @@ export function App() {
     const bb = webApp?.BackButton;
     if (!bb) return;
     const onBack = () => setTab(back);
-    if (tab === 'profile' || tab === 'admin') {
+    if (tab === 'profile' || tab === 'admin' || tab === 'food') {
       bb.show();
       bb.onClick(onBack);
     } else bb.hide();
@@ -166,6 +167,7 @@ export function App() {
             {tab === 'groups' && <Groups ctx={ctx} />}
             {tab === 'club' && <Club ctx={ctx} />}
             {tab === 'profile' && <Profile ctx={ctx} onBack={() => setTab(back)} />}
+            {tab === 'food' && <Food ctx={ctx} onBack={() => setTab(back)} />}
           </main>
           <MiniPlayer />
           <nav className="nav">

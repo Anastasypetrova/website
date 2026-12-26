@@ -175,6 +175,17 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
         </div>
       </section>
 
+      <button className="list-btn" onClick={() => go('food')}>
+        <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--food)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          <Icon name="camera" color="#16111E" />
+        </div>
+        <div className="col" style={{ flex: 1, gap: 2 }}>
+          <span className="b">Дневник питания</span>
+          <span className="tiny muted">Сфоткай тарелку — посчитаю калории и БЖУ</span>
+        </div>
+        <Icon name="right" size={18} color="var(--muted)" />
+      </button>
+
       <section className="col">
         <h2>Мои челленджи сегодня</h2>
         {mine.length === 0 && (

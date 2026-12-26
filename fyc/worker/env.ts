@@ -11,6 +11,12 @@ export interface Env {
   TZ_OFFSET_MIN: string;
   /** Local development only (.dev.vars): act as this Telegram user without Telegram. Ignored unless the request comes from localhost. */
   DEV_USER_ID?: string;
+  /** Secret, set by the owner in Cloudflare: key for food photo recognition. Without it the diary works by hand only. */
+  ANTHROPIC_API_KEY?: string;
+  /** Optional: model for food recognition (default claude-opus-5-6). */
+  FOOD_MODEL?: string;
+  /** Optional: recognitions per member per day (default 5). */
+  FOOD_DAILY_LIMIT?: string;
 }
 
 export const DIRS = ['train', 'food', 'care', 'energy'] as const;

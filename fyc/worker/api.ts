@@ -1,5 +1,6 @@
 import { ACTION_DAILY_LIMIT, ACTION_POINTS, DIRS, HttpError, LISTEN_POINTS, dayOf, isAdmin, json, now, type Dir, type Env } from './env';
 import { profile } from './game';
+import { foodRoutes } from './food';
 import { checkMediaToken, isChannelMember, signMediaToken, tg, verifyInitData, type TgUser } from './telegram';
 
 export interface Session {
@@ -65,6 +66,11 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
   }
 
   if (path === '/api/me' && m === 'GET') return json(await profile(env, uid));
+
+  if (path.startsWith('/api/food')) {
+    const r = await foodRoutes(env, req, path, uid);
+    if (r) return r;
+  }
 
   if (path === '/api/action' && (m === 'POST' || m === 'DELETE')) {
     const dir = asDir((await body(req)).dir);

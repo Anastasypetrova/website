@@ -47,6 +47,14 @@ export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
         </div>
         <Icon name="right" size={18} color="var(--muted)" />
       </button>
+      <button className="list-btn" onClick={() => ctx.go('food')}>
+        <Icon name="camera" size={22} color="var(--accent-text)" />
+        <div className="col" style={{ flex: 1, gap: 2 }}>
+          <span className="b">Мой дневник питания</span>
+          <span className="tiny muted">Калории и БЖУ по фото, по дням</span>
+        </div>
+        <Icon name="right" size={18} color="var(--muted)" />
+      </button>
       <button className="list-btn" onClick={() => ctx.openGuide()}>
         <Icon name="help" size={22} color="var(--accent-text)" />
         <div className="col" style={{ flex: 1, gap: 2 }}>

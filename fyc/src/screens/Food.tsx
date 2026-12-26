@@ -1,0 +1,263 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Ctx } from '../App';
+import { api, plural } from '../api';
+import { haptic } from '../tg';
+import { Icon, Loading } from '../ui';
+import { Sheet } from './Club';
+
+export interface FoodEntry {
+  id: number; day: string; at: number; dish: string; kcal: number; protein: number; fat: number; carbs: number;
+  items: { name: string; grams: number; kcal: number }[]; comment: string; confidence: string; edited: boolean;
+}
+interface Totals { kcal: number; protein: number; fat: number; carbs: number }
+interface Diary {
+  day: string; today: string; items: FoodEntry[]; total: Totals; week: { day: string; kcal: number }[];
+  enabled: boolean; limit: number; left: number;
+}
+
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const shift = (day: string, n: number) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function dayName(day: string, today: string) {
+  if (day === today) return 'Сегодня';
+  if (day === shift(today, -1)) return 'Вчера';
+  const d = new Date(day + 'T00:00:00Z');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+}
+const time = (ms: number) => new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+/** Shrinks a photo to at most 1024px on the long side, as JPEG: smaller upload, same estimate. */
+async function shrink(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, fail) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => fail(new Error('Не получилось открыть фото. Попробуй другое'));
+      i.src = url;
+    });
+    const k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function Macros({ t, big }: { t: Totals; big?: boolean }) {
+  const cells: [string, number][] = [['Белки', t.protein], ['Жиры', t.fat], ['Углеводы', t.carbs]];
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
+      {cells.map(([l, v]) => (
+        <div key={l} style={{ background: 'var(--surface2)', borderRadius: 14, padding: big ? '10px 12px' : '6px 10px' }}>
+          <div className="tiny muted">{l}</div>
+          <div style={{ fontSize: big ? 18 : 15 }}>{v} г</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
+  const [day, setDay] = useState<string>('');
+  const [d, setD] = useState<Diary | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [open, setOpen] = useState<number | null>(null);
+  const [edit, setEdit] = useState<Partial<FoodEntry> | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    ctx.run(api<Diary>('/api/food' + (day ? `?day=${day}` : ''))).then((r) => { if (live && r) setD(r); });
+    return () => { live = false; };
+  }, [day]);
+
+  if (!d) return <Loading />;
+  const isToday = d.day === d.today;
+
+  async function send(image: string) {
+    setBusy(true);
+    const r = await ctx.run(api<{ entry: FoodEntry; diary: Diary }>('/api/food', { method: 'POST', body: { image, text: note } }));
+    setBusy(false);
+    if (!r) return;
+    haptic('success');
+    setNote('');
+    setD(r.diary);
+    setOpen(r.entry.id);
+  }
+
+  async function onFile(f: File | undefined) {
+    if (!f) return;
+    try {
+      await send(await shrink(f));
+    } catch (e) {
+      ctx.toast((e as Error).message);
+    } finally {
+      if (file.current) file.current.value = '';
+    }
+  }
+
+  async function save() {
+    if (!edit) return;
+    const body = { dish: edit.dish, kcal: edit.kcal, protein: edit.protein, fat: edit.fat, carbs: edit.carbs, day: d!.day };
+    const r = edit.id
+      ? await ctx.run(api<Diary>(`/api/food/${edit.id}`, { method: 'PATCH', body }))
+      : await ctx.run(api<Diary>('/api/food/manual', { method: 'POST', body }));
+    if (!r) return;
+    setD(r);
+    setEdit(null);
+    ctx.toast(edit.id ? 'Сохранила' : 'Добавила в дневник');
+  }
+
+  async function remove(id: number) {
+    const r = await ctx.run(api<Diary>(`/api/food/${id}`, { method: 'DELETE' }));
+    if (!r) return;
+    setD(r);
+    setOpen(null);
+    ctx.toast('Убрала из дневника');
+  }
+
+  const max = Math.max(1, ...d.week.map((w) => w.kcal));
+
+  return (
+    <>
+      <button className="link-btn row" style={{ fontSize: 15, gap: 4, alignSelf: 'flex-start', minHeight: 44 }} onClick={onBack}>
+        <Icon name="back" size={18} /> Назад
+      </button>
+      <div>
+        <h1>Дневник питания</h1>
+        <p className="sub">Сфоткай тарелку — посчитаю калории и запишу сюда</p>
+      </div>
+
+      <div className="between">
+        <button className="round-btn" onClick={() => setDay(shift(d.day, -1))} aria-label="Предыдущий день"><Icon name="back" size={18} /></button>
+        <div className="b" style={{ fontSize: 17 }}>{dayName(d.day, d.today)}</div>
+        <button className="round-btn" onClick={() => setDay(shift(d.day, 1))} disabled={isToday} aria-label="Следующий день" style={{ opacity: isToday ? 0.3 : 1 }}><Icon name="right" size={18} /></button>
+      </div>
+
+      <section className="card big" style={{ gap: 14 }}>
+        <div className="row" style={{ alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontSize: 40, lineHeight: 1 }}>{d.total.kcal}</span>
+          <span className="muted">ккал{d.items.length ? ` · ${d.items.length} ${plural(d.items.length, 'приём', 'приёма', 'приёмов')} пищи` : ''}</span>
+        </div>
+        <Macros t={d.total} big />
+        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', height: 64 }} aria-label="Калории за неделю">
+          {d.week.map((w) => {
+            const wd = WD[new Date(w.day + 'T00:00:00Z').getUTCDay()];
+            const on = w.day === d.day;
+            return (
+              <button key={w.day} onClick={() => setDay(w.day)} aria-label={`${dayName(w.day, d.today)}: ${w.kcal} ккал`}
+                style={{ flex: 1, height: '100%', border: 'none', background: 'transparent', padding: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 4 }}>
+                <div style={{ width: '100%', maxWidth: 26, height: `${Math.max(4, (w.kcal / max) * 44)}px`, borderRadius: 6, background: on ? 'var(--accent)' : w.kcal ? 'var(--food)' : 'var(--track)' }} />
+                <span className="tiny" style={{ color: on ? 'var(--text)' : 'var(--muted)', fontWeight: on ? 600 : 400 }}>{wd}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {isToday && (
+        <section className="card" style={{ gap: 10 }}>
+          {busy ? (
+            <div className="row" style={{ gap: 14, minHeight: 56 }}>
+              <div className="spinner" />
+              <div className="col" style={{ gap: 2 }}>
+                <span className="b">Считаю калории…</span>
+                <span className="tiny muted">Обычно 5–15 секунд</span>
+              </div>
+            </div>
+          ) : d.enabled ? (
+            <>
+              <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
+                placeholder="Пара слов: «200 г, без масла»" />
+              <button className="btn" onClick={() => file.current?.click()} disabled={d.left <= 0}>
+                <Icon name="camera" size={20} /> Сфоткать еду
+              </button>
+              {note.trim() && (
+                <button className="btn ghost small" onClick={() => send('')} disabled={d.left <= 0}>Посчитать без фото, по описанию</button>
+              )}
+              <div className="tiny muted" style={{ textAlign: 'center' }}>
+                {d.left > 0 ? `Осталось на сегодня: ${d.left} из ${d.limit}` : 'На сегодня распознавания закончились. Можно добавить вручную'}
+              </div>
+            </>
+          ) : (
+            <div className="small muted">Распознавание по фото скоро заработает. А пока можно записывать вручную.</div>
+          )}
+          <input ref={file} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+        </section>
+      )}
+
+      <section className="col">
+        {d.items.length === 0 && <p className="muted" style={{ margin: 0 }}>{isToday ? 'Сегодня пока ничего не записано' : 'В этот день ничего не записано'}</p>}
+        {d.items.map((e) => {
+          const ex = open === e.id;
+          return (
+            <div key={e.id} className="card" style={{ gap: 10 }}>
+              <button onClick={() => setOpen(ex ? null : e.id)} aria-expanded={ex}
+                style={{ display: 'flex', alignItems: 'center', gap: 12, border: 'none', background: 'transparent', padding: 0, textAlign: 'left', width: '100%' }}>
+                <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--food)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                  <Icon name="food" color="#16111E" />
+                </div>
+                <div className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <span className="b" style={{ fontSize: 15 }}>{e.dish}</span>
+                  <span className="tiny muted">{time(e.at)} · Б {e.protein} · Ж {e.fat} · У {e.carbs}</span>
+                </div>
+                <div style={{ flex: 'none', textAlign: 'right' }}>
+                  <div style={{ fontSize: 17 }}>{e.kcal}</div>
+                  <div className="tiny muted">ккал</div>
+                </div>
+              </button>
+              {ex && (
+                <>
+                  {e.items.length > 0 && (
+                    <div className="col" style={{ gap: 4 }}>
+                      {e.items.map((i, k) => (
+                        <div key={k} className="between small">
+                          <span>{i.name} <span className="muted">· {i.grams} г</span></span>
+                          <span className="muted" style={{ flex: 'none' }}>{i.kcal} ккал</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {e.comment && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>{e.comment}</p>}
+                  <div className="tiny muted">
+                    {e.edited ? 'Цифры поправлены вручную' : `Примерная оценка по фото${e.confidence === 'low' ? ', тут не очень уверена — поправь, если знаешь точнее' : ''}`}
+                  </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn ghost small" style={{ flex: 1 }} onClick={() => setEdit(e)}>Поправить</button>
+                    <button className="btn danger small" style={{ flex: 1 }} onClick={() => remove(e.id)}>Удалить</button>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+        <button className="btn ghost" onClick={() => setEdit({ dish: '', kcal: 0, protein: 0, fat: 0, carbs: 0 })}>Добавить вручную</button>
+        <p className="tiny muted" style={{ margin: 0, textAlign: 'center' }}>Оценка по фото примерная, ±20–30%: масло и соусы не всегда видно. Фото не сохраняются, только цифры.</p>
+      </section>
+
+      {edit && (
+        <Sheet title={edit.id ? 'Поправить' : 'Добавить вручную'} onClose={() => setEdit(null)}>
+          <label className="col" style={{ gap: 6 }}>
+            <span className="small muted">Что это</span>
+            <input className="input" value={edit.dish || ''} onChange={(e) => setEdit({ ...edit, dish: e.target.value })} placeholder="Например, омлет с овощами" maxLength={80} />
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
+            {([['kcal', 'Калории'], ['protein', 'Белки, г'], ['fat', 'Жиры, г'], ['carbs', 'Углеводы, г']] as const).map(([k, l]) => (
+              <label key={k} className="col" style={{ gap: 6 }}>
+                <span className="small muted">{l}</span>
+                <input className="input" inputMode="numeric" value={edit[k] ? String(edit[k]) : ''} placeholder="0"
+                  onChange={(e) => setEdit({ ...edit, [k]: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
+              </label>
+            ))}
+          </div>
+          <button className="btn" onClick={save} disabled={!(edit.dish || '').trim()}>Сохранить</button>
+        </Sheet>
+      )}
+    </>
+  );
+}

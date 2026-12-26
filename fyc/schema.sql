@@ -173,3 +173,29 @@ CREATE TABLE IF NOT EXISTS group_avatars (
   file_id TEXT,
   checked_at INTEGER NOT NULL
 );
+
+-- Food diary: what Claude estimated from a member's photo (the photo itself is not stored)
+CREATE TABLE IF NOT EXISTS food_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  dish TEXT NOT NULL,
+  items TEXT NOT NULL DEFAULT '[]',
+  kcal INTEGER NOT NULL DEFAULT 0,
+  protein INTEGER NOT NULL DEFAULT 0,
+  fat INTEGER NOT NULL DEFAULT 0,
+  carbs INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  confidence TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'photo',
+  edited INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS food_log_user_day ON food_log (user_id, day);
+-- How many recognitions each member used per day (for the daily limit)
+CREATE TABLE IF NOT EXISTS food_usage (
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
