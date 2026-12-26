@@ -5,8 +5,6 @@ import { openLink, recall, remember } from '../tg';
 import { YouTube } from '../youtube';
 import { ArtTile, Icon, Loading } from '../ui';
 import { usePlayer } from '../player';
-import { GuideBlock } from './Guide';
-import type { Dir } from '../api';
 
 export const SECTIONS = [
   { id: 'podcast', label: 'Подкасты', desc: 'Слушать в дороге, на прогулке, в зале', tile: '#D7E6CF' },
@@ -20,9 +18,9 @@ let cache: Material[] | null = null;
 
 type View = { kind: 'start' } | { kind: 'section'; id: string } | { kind: 'tag'; tag: string } | { kind: 'saved' } | { kind: 'item'; id: number; from: View };
 
-export function Library({ ctx, guide, onGuideShown, openId }: { ctx: Ctx; guide?: { dir?: Dir; n: number } | null; onGuideShown?: () => void; openId?: number }) {
+export function Library({ ctx, onOpened, openId }: { ctx: Ctx; onOpened?: () => void; openId?: number }) {
   const [items, setItems] = useState<Material[] | null>(cache);
-  const [view, setView] = useState<View>(() => openId ? { kind: 'item', id: openId, from: { kind: 'start' } } : guide ? { kind: 'start' } : recall<View>('lib-view') || { kind: 'start' });
+  const [view, setView] = useState<View>(() => openId ? { kind: 'item', id: openId, from: { kind: 'start' } } : recall<View>('lib-view') || { kind: 'start' });
   useEffect(() => remember('lib-view', view), [view]);
   const [q, setQ] = useState('');
 
@@ -36,10 +34,10 @@ export function Library({ ctx, guide, onGuideShown, openId }: { ctx: Ctx; guide?
   }, []);
 
   useEffect(() => {
-    if (!guide) document.querySelector('.scroll')?.scrollTo(0, 0);
+    document.querySelector('.scroll')?.scrollTo(0, 0);
   }, [view]);
   useEffect(() => {
-    if (guide) onGuideShown?.();
+    if (openId) onOpened?.();
   }, []);
 
   const tags = useMemo(() => {
@@ -132,12 +130,6 @@ export function Library({ ctx, guide, onGuideShown, openId }: { ctx: Ctx; guide?
       </div>
 
       <SearchBox value={q} onChange={setQ} placeholder="Найти: название или #тема" />
-
-      {!found && (
-        <>
-          <GuideBlock startOpen={!!guide} startDir={guide?.dir} />
-        </>
-      )}
 
       {found ? (
         <section className="col">

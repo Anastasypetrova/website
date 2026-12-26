@@ -29,7 +29,7 @@ export interface Ctx {
   setMe: (m: Me) => void;
   toast: (t: string) => void;
   go: (t: Tab) => void;
-  /** Open the library with the «Как тут всё устроено» block expanded, optionally at one direction. */
+  /** Open «Как тут всё устроено» on the home screen, optionally at one direction. */
   openGuide: (dir?: Dir) => void;
   /** Open one material in the library. */
   openMaterial: (id: number) => void;
@@ -128,7 +128,7 @@ export function App() {
 
   const openGuide = (dir?: Dir) => {
     setGuide({ dir, n: Date.now() });
-    go('library');
+    go('home');
   };
   const openMaterial = (id: number) => {
     setOpenId({ id, n: Date.now() });
@@ -160,8 +160,8 @@ export function App() {
       ) : (
         <>
           <main className="scroll">
-            {tab === 'home' && <Home ctx={ctx} />}
-            {tab === 'library' && <Library ctx={ctx} guide={guide} openId={openId?.id} key={(guide?.n || 0) + (openId?.n || 0)} onGuideShown={() => { setGuide(null); setOpenId(null); }} />}
+            {tab === 'home' && <Home ctx={ctx} guide={guide} onGuideShown={() => setGuide(null)} />}
+            {tab === 'library' && <Library ctx={ctx} openId={openId?.id} key={openId?.n || 0} onOpened={() => setOpenId(null)} />}
             {tab === 'chat' && <Chat ctx={ctx} />}
             {tab === 'groups' && <Groups ctx={ctx} />}
             {tab === 'club' && <Club ctx={ctx} />}

@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Ctx } from '../App';
 import { api, plural, type Dir, type Me } from '../api';
 import { STONE_ART } from '../art';
 import { haptic } from '../tg';
 import { dirColor, dirInk, Icon } from '../ui';
-import { DirSheet } from './Guide';
+import { DirSheet, GuideBlock } from './Guide';
 
 const ACTIONS: { dir: Dir; label: string }[] = [
   { dir: 'train', label: 'Тренировки' },
@@ -27,7 +27,16 @@ export function StoneRing({ me, size = 124 }: { me: Me; size?: number }) {
   );
 }
 
-export function Home({ ctx }: { ctx: Ctx }) {
+export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: Dir; n: number } | null; onGuideShown?: () => void }) {
+  const guideRef = useRef<HTMLDivElement>(null);
+  const [openAt, setOpenAt] = useState<{ dir?: Dir; n: number } | null>(null);
+  // opened from a «?» or the profile: show the block expanded and scroll to it
+  useEffect(() => {
+    if (!guide) return;
+    setOpenAt(guide);
+    setTimeout(() => guideRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+    onGuideShown?.();
+  }, [guide?.n]);
   const { me, setMe, session, run, go } = ctx;
   const [busy, setBusy] = useState<string>('');
   const [sheet, setSheet] = useState<Dir | null>(null);
@@ -64,10 +73,9 @@ export function Home({ ctx }: { ctx: Ctx }) {
         <p className="sub">{me.actionsToday ? `Действий сегодня: ${me.actionsToday}` : 'Сегодня пока ничего не отмечено'}</p>
       </div>
 
-      <button onClick={() => ctx.openGuide()} className="row"
-        style={{ alignSelf: 'flex-start', gap: 8, minHeight: 40, padding: '0 14px 0 10px', marginTop: -10, borderRadius: 999, border: 'none', background: 'var(--pill-bg)', color: 'var(--accent-text)', fontSize: 14, fontWeight: 500 }}>
-        <Icon name="help" size={18} /> Как тут всё устроено
-      </button>
+      <div ref={guideRef} style={{ scrollMarginTop: 8 }}>
+        <GuideBlock key={openAt?.n || 0} startOpen={!!openAt} startDir={openAt?.dir} />
+      </div>
 
       <section className="card big" style={{ position: 'relative' }}>
         <button className="round-btn" onClick={() => ctx.openGuide()} aria-label="Как растёт камень"
