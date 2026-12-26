@@ -3,7 +3,9 @@ import type { Ctx } from '../App';
 import { AVATAR } from '../art';
 import { ABOUT } from '../guide';
 import { openLink } from '../tg';
-import { Icon, ICONS, Steps } from '../ui';
+import { Icon, ICONS, Loading, Steps } from '../ui';
+import type { Material } from '../api';
+import { PlayAll, Row, useLibrary } from './Library';
 
 type Part = 'about' | 'included' | 'cancel';
 
@@ -15,6 +17,9 @@ const BUTTONS: { id: Part; title: string; sub: string; icon: keyof typeof ICONS 
 
 export function Club({ ctx }: { ctx: Ctx }) {
   const [part, setPart] = useState<Part | null>(null);
+  const items = useLibrary(ctx);
+  const byId = new Map((items || []).map((m) => [m.id, m]));
+  const favs = ctx.me.saved.map((id) => byId.get(id)).filter((m): m is Material => !!m);
 
   return (
     <>
@@ -27,6 +32,27 @@ export function Club({ ctx }: { ctx: Ctx }) {
       </div>
 
       <section className="col">
+        <div className="between">
+          <h2 className="label">Моё избранное</h2>
+          {favs.length > 0 && <span className="small muted">{favs.length}</span>}
+        </div>
+        {!items ? <Loading /> : favs.length === 0 ? (
+          <div className="card" style={{ alignItems: 'center', textAlign: 'center' }}>
+            <Icon name="heart" size={28} color="var(--accent-text)" />
+            <span className="b">Здесь будет твоё избранное</span>
+            <span className="small muted">Нажимай ♡ у подкаста, практики или видео в библиотеке, и они соберутся здесь.</span>
+            <button className="btn ghost small" onClick={() => ctx.go('library')}>Открыть библиотеку</button>
+          </div>
+        ) : (
+          <>
+            <PlayAll list={favs} />
+            {favs.map((m) => <Row key={m.id} ctx={ctx} m={m} list={favs} onOpen={() => ctx.openMaterial(m.id)} />)}
+          </>
+        )}
+      </section>
+
+      <section className="col">
+        <h2 className="label">О клубе</h2>
         {BUTTONS.map((b) => (
           <button key={b.id} className="list-btn" onClick={() => setPart(b.id)}>
             <div className="tile" style={{ width: 44, height: 44, borderRadius: 14, background: 'var(--pill-bg)' }}>

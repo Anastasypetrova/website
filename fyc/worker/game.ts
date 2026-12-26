@@ -52,7 +52,7 @@ export async function profile(env: Env, userId: number) {
     env.DB.prepare('SELECT * FROM challenges ORDER BY sort, created_at').all<any>(),
     env.DB.prepare('SELECT challenge_id, joined_at FROM memberships WHERE user_id = ?').bind(userId).all<{ challenge_id: string; joined_at: number }>(),
     env.DB.prepare("SELECT ref, COUNT(DISTINCT day) AS n FROM logs WHERE user_id = ? AND source = 'challenge' GROUP BY ref").bind(userId).all<{ ref: string; n: number }>(),
-    env.DB.prepare('SELECT material_id FROM saved WHERE user_id = ?').bind(userId).all<{ material_id: number }>(),
+    env.DB.prepare('SELECT material_id FROM saved WHERE user_id = ? ORDER BY created_at DESC').bind(userId).all<{ material_id: number }>(),
     env.DB.prepare('SELECT remind FROM users WHERE id = ?').bind(userId).first<{ remind: number }>()
   ]);
   const total = DIRS.reduce((a, d) => a + points[d], 0);
