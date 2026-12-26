@@ -14,11 +14,11 @@
  */
 import { config, type Config, type Env } from './env';
 import {
-  acquireLock, counts, ensureSchema, getPost, getState, insertFound, nextQueued, pendingWork,
-  releaseLock, rememberPreview, reworkCandidates, setState, updatePost, type Post, type Status,
+  acquireLock, counts, ensureSchema, getPost, getState, insertFound, listPosts, nextQueued, pendingWork,
+  releaseLock, rememberPreview, reworkCandidates, setParts, setState, updatePost, type Post, type Status,
 } from './db';
 import { fetchAfter, fetchPost, isOwnSource, type ChannelPost } from './channel';
-import { SetupError, transcribe, write } from './openai';
+import { packParts, SetupError, transcribe, write } from './openai';
 import { STYLE_VERSION, noDashes } from './style';
 import { currentToken, keepTokenAlive, publishChain, tokenAtRisk } from './threads';
 import { dropButtons, esc, send, type Button } from './telegram';
@@ -46,6 +46,7 @@ export async function tick(env: Env, now: Date): Promise<void> {
     await step(db, cfg, now, 'rewrite', () => finishPendingRewrite(db, cfg, now));
     await step(db, cfg, now, 'discover', () => discover(db, cfg));
     await step(db, cfg, now, 'process', () => processBatch(db, cfg));
+    await step(db, cfg, now, 'pack', () => packQueue(db, cfg, now));
     await step(db, cfg, now, 'rework', () => reworkBatch(db, cfg, now));
     await step(db, cfg, now, 'preview', () => ensurePreview(db, cfg, now));
     await step(db, cfg, now, 'summary', () => archiveSummary(db, cfg, now));
@@ -228,6 +229,30 @@ export async function reworkBatch(db: D1Database, cfg: Config, now: Date): Promi
 }
 
 /**
+ * Once: chains already in the queue that fit in fewer posts are glued
+ * together, word for word. The texts stay exactly as they were checked; only
+ * the cuts between posts that did not need to be there go.
+ */
+const PACK_KEY = 'packed_v1';
+
+export async function packQueue(db: D1Database, cfg: Config, now: Date): Promise<void> {
+  if (await getState(db, PACK_KEY)) return;
+  const changed = (await listPosts(db, 'queued'))
+    .map((post) => ({ post, parts: packParts(post.parts) }))
+    .filter(({ post, parts }) => parts.length < post.parts.length)
+    .map(({ post, parts }) => ({ ...post, parts, version: post.version + 1 }));
+  await setParts(db, changed);
+  await setState(db, PACK_KEY, 1);
+  const nextId = Number(await getState(db, 'next_id'));
+  const next = changed.find((p) => p.id === nextId);
+  if (!next || !cfg.ownerChatId) return;
+  const day = (await getState(db, 'next_day')) || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, 'last_day'));
+  const what = next.parts.length === 1 ? 'помещается в один пост, склеила его' : `помещается в ${next.parts.length} поста, склеила лишние части`;
+  await send(cfg, cfg.ownerChatId, `✂️ Следующий пост ${what}. Текст тот же, слово в слово. Старое превью больше не действует, вот новое:`);
+  await sendPreview(db, cfg, next, day, now);
+}
+
+/**
  * The last check before she sees a post: written under the current rules?
  * If not, it is written again now; null if it then holds no finished thought.
  * If writing fails, the old text is shown, only without dashes.
@@ -254,17 +279,18 @@ export async function sendPreview(db: D1Database, cfg: Config, post: Post, day: 
   let last = 0;
   for (let i = 0; i < n; i++) {
     const head = i === 0
-      ? `🗓 <b>${capitalize(when)}</b> выйдет цепочка из ${n} ${n === 1 ? 'поста' : 'постов'}\n` +
+      ? `🗓 <b>${capitalize(when)}</b> выйдет ${n === 1 ? 'один пост' : `цепочка из ${n} постов`}\n` +
         `Из голосового от ${ruDate(post.posted_at, true)} · <a href="${link}">послушать</a>\n\n`
       : '';
-    const foot = i === n - 1 ? '\n\n<i>Поправить кусочек — ответь на него исправленным текстом.</i>' : '';
+    const foot = i === n - 1 ? `\n\n<i>Поправить ${n === 1 ? 'текст' : 'кусочек'} — ответь на него исправленным текстом.</i>` : '';
     const buttons: Button[][] | undefined = i === n - 1
       ? [[
           { text: '🔄 Переписать', callback_data: `rw:${post.id}:${post.version}` },
           { text: '🚫 Не публиковать', callback_data: `no:${post.id}:${post.version}` },
         ]]
       : undefined;
-    last = await send(cfg, cfg.ownerChatId, `${head}<b>${i + 1}/${n}</b>\n${esc(post.parts[i])}${foot}`, buttons);
+    const number = n === 1 ? '' : `<b>${i + 1}/${n}</b>\n`;
+    last = await send(cfg, cfg.ownerChatId, `${head}${number}${esc(post.parts[i])}${foot}`, buttons);
     await rememberPreview(db, last, post.id, i, post.version);
   }
   await setState(db, 'preview_message', last);
@@ -303,7 +329,7 @@ export async function maybePublish(db: D1Database, cfg: Config, now: Date): Prom
     await setState(db, 'next_day', null);
     const preview = Number(await getState(db, 'preview_message'));
     if (preview) await dropButtons(cfg, cfg.ownerChatId, preview);
-    const title = esc(post.title || 'цепочка');
+    const title = esc(post.title || 'пост');
     await send(cfg, cfg.ownerChatId, out.permalink ? `✅ Вышло в Threads: <a href="${out.permalink}">${title}</a>` : `✅ Вышло в Threads: ${title}`);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -372,7 +398,7 @@ async function archiveSummary(db: D1Database, cfg: Config, now: Date): Promise<v
   await send(
     cfg,
     cfg.ownerChatId,
-    `🎉 Разобрала весь архив канала.\n\nГолосовых: ${total}. Из них получилось цепочек для Threads: <b>${ready}</b>. ` +
+    `🎉 Разобрала весь архив канала.\n\nГолосовых: ${total}. Из них получилось постов для Threads: <b>${ready}</b>. ` +
       `Остальные — анонсы, приветствия, короткие ответы или незаконченные мысли, их видно на странице /bank.\n\n` +
       `Готовых постов хватит примерно до <b>${until}</b>. Новые голосовые я подхватываю сама и ставлю в конец очереди.`,
   );
@@ -386,14 +412,14 @@ export async function statusText(db: D1Database, cfg: Config, now: Date): Promis
   const lines = ['📊 <b>Как дела у бота</b>', ''];
   lines.push(`Голосовых в канале нашла: ${total}`);
   lines.push(`Ещё разбираю: ${c.new}${(await getState(db, 'caught_up')) === '1' ? '' : ' (и продолжаю искать в архиве)'}`);
-  lines.push(`Готовых цепочек в очереди: <b>${c.queued}</b>${c.queued ? ` — хватит примерно до ${ruDate(addDays(today, c.queued), true)}` : ''}`);
+  lines.push(`Готовых постов в очереди: <b>${c.queued}</b>${c.queued ? ` — хватит примерно до ${ruDate(addDays(today, c.queued), true)}` : ''}`);
   lines.push(`Уже вышло в Threads: ${c.published}`);
   lines.push(`Пропущено (нет законченной мысли): ${c.skipped}`);
   if (c.rejected) lines.push(`Ты убрала: ${c.rejected}`);
   if (c.failed) lines.push(`Не получилось разобрать: ${c.failed}`);
   lines.push('');
   const nextDay = await getState(db, 'next_day');
-  lines.push(nextDay ? `Следующая цепочка выйдет ${humanDay(nextDay, now, cfg.timezone)} в ${cfg.publishTime}.` : 'Следующей цепочки пока нет.');
+  lines.push(nextDay ? `Следующий пост выйдет ${humanDay(nextDay, now, cfg.timezone)} в ${cfg.publishTime}.` : 'Следующего поста пока нет.');
   if ((await getState(db, 'paused')) === '1') lines.push('⏸ Публикация на паузе. Продолжить — /resume');
   const expires = await getState(db, 'threads_token_expires');
   if (expires) lines.push(`Доступ к Threads продлён до ${ruDate(expires.slice(0, 10), true)} (продлеваю сама).`);

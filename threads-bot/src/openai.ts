@@ -191,9 +191,23 @@ async function finish(cfg: Config, messages: Message[], raw: string, posts: stri
     const fixed = parse(again).posts;
     if (fixed.length) posts = fixed;
   }
-  posts = fitParts(posts.map(noDashes)).filter(Boolean);
+  posts = packParts(fitParts(posts.map(noDashes)).filter(Boolean));
   if (problems(posts)) throw new Error('Не получилось уложить цепочку в правила Threads: ' + problems(posts));
   return posts;
+}
+
+/**
+ * Neighbours that fit in one Threads post together become one post, word for
+ * word: a thought that fits in one post is never cut into a chain.
+ */
+export function packParts(posts: string[]): string[] {
+  const out: string[] = [];
+  for (const post of posts) {
+    const joined = out.length ? `${out[out.length - 1]}\n\n${post}` : '';
+    if (joined && joined.length <= MAX_CHARS) out[out.length - 1] = joined;
+    else out.push(post);
+  }
+  return out;
 }
 
 /** Last resort for pieces that are still too long: cut at sentence ends. */

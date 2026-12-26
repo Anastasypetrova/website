@@ -44,7 +44,7 @@ export function bankPage(posts: Post[], channel: string, filter: Status | null, 
     .map((p) => {
       const thought = p.thought ? `<p class="thought">${esc(p.thought)}</p>` : '';
       const parts = p.parts.length
-        ? `<details${p.thought ? '' : ' open'}><summary>цепочка для Threads · ${p.parts.length}</summary><ol>${p.parts.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></details>`
+        ? `<details${p.thought ? '' : ' open'}><summary>${p.parts.length === 1 ? 'пост для Threads' : `цепочка для Threads · ${p.parts.length}`}</summary><ol>${p.parts.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></details>`
         : '';
       const transcript = p.transcript
         ? `<details><summary>расшифровка</summary><p class="tr">${esc(p.transcript)}</p></details>`

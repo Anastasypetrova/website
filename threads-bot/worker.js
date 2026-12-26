@@ -1,5 +1,5 @@
 // src/env.ts
-var VERSION = "2026-12-21.3";
+var VERSION = "2026-12-26";
 var DEFAULTS = {
   CHANNEL: "into_samadhi",
   PUBLISH_TIME: "19:00",
@@ -177,6 +177,10 @@ async function updatePost(db, id, patch) {
     return Array.isArray(v) ? JSON.stringify(v) : v ?? null;
   });
   await db.prepare(`UPDATE posts SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).bind(...values, (/* @__PURE__ */ new Date()).toISOString(), id).run();
+}
+async function setParts(db, list) {
+  if (!list.length) return;
+  await db.batch(list.map((p) => db.prepare("UPDATE posts SET parts = ?, version = ? WHERE id = ?").bind(JSON.stringify(p.parts), p.version, p.id)));
 }
 async function getState(db, key) {
   const row = await db.prepare("SELECT value FROM state WHERE key = ?").bind(key).first();
@@ -412,7 +416,7 @@ function noDashes(s) {
 
 // src/prompt.ts
 var MAX_CHARS = 480;
-var MIN_PARTS = 2;
+var MIN_PARTS = 1;
 var MAX_PARTS = 4;
 var WRITER_SYSTEM = `
 Ты помогаешь Анастасии Петровой, автору канала «Энергия и состояние» о
@@ -436,18 +440,21 @@ var WRITER_SYSTEM = `
 
 ШАГ 2. ЧИСТАЯ МЫСЛЬ (только если подходит)
 Изложи мысль из голосового чисто и чётко, по правилам ниже. Это поле
-"thought": связный текст от первого лица, обычно 400-1500 знаков, не длиннее
-1800.
+"thought": связный текст от первого лица, не длиннее 1800 знаков. Длина по
+мысли: короткая мысль так и остаётся короткой, не растягивай её.
 
-ШАГ 3. ЦЕПОЧКА ДЛЯ THREADS
-Раздели чистую мысль на ${MIN_PARTS}-${MAX_PARTS} поста. Это та же мысль, ничего нового.
-Каждый пост не длиннее ${MAX_CHARS} знаков с пробелами, и каждый можно прочитать
-сам по себе.
-- Первый пост: крючок. Самая сильная фраза её мысли, одна-две фразы, после
-  которых хочется читать дальше. Не громче и не категоричнее, чем у неё, и
-  её живыми словами, а не красивой формулой.
+ШАГ 3. ПОСТЫ ДЛЯ THREADS
+Это та же чистая мысль, ничего нового. Один пост в Threads вмещает ${MAX_CHARS} знаков
+с пробелами.
+- Мысль помещается в ${MAX_CHARS} знаков: это ОДИН пост. Не дели его на части.
+- Не помещается: раздели на как можно меньше постов, не больше ${MAX_PARTS}. Каждый
+  пост, кроме последнего, заполняй почти до предела. Не дроби мысль на мелкие
+  куски. Каждый пост можно прочитать сам по себе.
+- Начало: крючок. Самая сильная фраза её мысли, после которой хочется читать
+  дальше. Не громче и не категоричнее, чем у неё, и её живыми словами, а не
+  красивой формулой. Крючок не отдельный пост, после него сразу идёт мысль.
 - Дальше развитие мысли.
-- Последний: её вывод, если он был. Не придумывай вывод, если его не было.
+- Конец: её вывод, если он был. Не придумывай вывод, если его не было.
 - Короткие абзацы, пустая строка между ними.
 
 ${STYLE_RULES}
@@ -473,7 +480,8 @@ ${STYLE_RULES}
  "reason": "одна короткая фраза, почему подходит или нет",
  "title": "тема в 2-5 словах",
  "thought": "чистая мысль целиком",
- "posts": ["первый пост", "второй пост"]}
+ "posts": ["пост"]}
+В posts несколько постов, только если мысль не поместилась в один.
 Если suitable = false, thought пустая строка и posts пустой список.
 `.trim();
 function writerUser(input, previous) {
@@ -680,9 +688,20 @@ async function finish(cfg, messages, raw, posts, transcript) {
     const fixed = parse(again).posts;
     if (fixed.length) posts = fixed;
   }
-  posts = fitParts(posts.map(noDashes)).filter(Boolean);
+  posts = packParts(fitParts(posts.map(noDashes)).filter(Boolean));
   if (problems(posts)) throw new Error("Не получилось уложить цепочку в правила Threads: " + problems(posts));
   return posts;
+}
+function packParts(posts) {
+  const out = [];
+  for (const post of posts) {
+    const joined = out.length ? `${out[out.length - 1]}
+
+${post}` : "";
+    if (joined && joined.length <= MAX_CHARS) out[out.length - 1] = joined;
+    else out.push(post);
+  }
+  return out;
 }
 function fitParts(posts) {
   const out = [];
@@ -958,6 +977,7 @@ async function tick(env, now) {
     await step(db, cfg, now, "rewrite", () => finishPendingRewrite(db, cfg, now));
     await step(db, cfg, now, "discover", () => discover(db, cfg));
     await step(db, cfg, now, "process", () => processBatch(db, cfg));
+    await step(db, cfg, now, "pack", () => packQueue(db, cfg, now));
     await step(db, cfg, now, "rework", () => reworkBatch(db, cfg, now));
     await step(db, cfg, now, "preview", () => ensurePreview(db, cfg, now));
     await step(db, cfg, now, "summary", () => archiveSummary(db, cfg, now));
@@ -1101,6 +1121,20 @@ async function reworkBatch(db, cfg, now) {
     }
   }
 }
+var PACK_KEY = "packed_v1";
+async function packQueue(db, cfg, now) {
+  if (await getState(db, PACK_KEY)) return;
+  const changed = (await listPosts(db, "queued")).map((post) => ({ post, parts: packParts(post.parts) })).filter(({ post, parts }) => parts.length < post.parts.length).map(({ post, parts }) => ({ ...post, parts, version: post.version + 1 }));
+  await setParts(db, changed);
+  await setState(db, PACK_KEY, 1);
+  const nextId = Number(await getState(db, "next_id"));
+  const next = changed.find((p) => p.id === nextId);
+  if (!next || !cfg.ownerChatId) return;
+  const day = await getState(db, "next_day") || slotDay(now, cfg.timezone, cfg.publishMinutes, await getState(db, "last_day"));
+  const what = next.parts.length === 1 ? "помещается в один пост, склеила его" : `помещается в ${next.parts.length} поста, склеила лишние части`;
+  await send(cfg, cfg.ownerChatId, `✂️ Следующий пост ${what}. Текст тот же, слово в слово. Старое превью больше не действует, вот новое:`);
+  await sendPreview(db, cfg, next, day, now);
+}
 async function freshen(db, cfg, post) {
   if (Number(await getState(db, styleKey(post.id))) >= STYLE_VERSION || !post.transcript) return post;
   try {
@@ -1121,17 +1155,20 @@ async function sendPreview(db, cfg, post, day, now) {
   const link = `https://t.me/${cfg.channel}/${post.id}`;
   let last = 0;
   for (let i = 0; i < n; i++) {
-    const head = i === 0 ? `🗓 <b>${capitalize(when)}</b> выйдет цепочка из ${n} ${n === 1 ? "поста" : "постов"}
+    const head = i === 0 ? `🗓 <b>${capitalize(when)}</b> выйдет ${n === 1 ? "один пост" : `цепочка из ${n} постов`}
 Из голосового от ${ruDate(post.posted_at, true)} · <a href="${link}">послушать</a>
 
 ` : "";
-    const foot = i === n - 1 ? "\n\n<i>Поправить кусочек — ответь на него исправленным текстом.</i>" : "";
+    const foot = i === n - 1 ? `
+
+<i>Поправить ${n === 1 ? "текст" : "кусочек"} — ответь на него исправленным текстом.</i>` : "";
     const buttons = i === n - 1 ? [[
       { text: "🔄 Переписать", callback_data: `rw:${post.id}:${post.version}` },
       { text: "🚫 Не публиковать", callback_data: `no:${post.id}:${post.version}` }
     ]] : void 0;
-    last = await send(cfg, cfg.ownerChatId, `${head}<b>${i + 1}/${n}</b>
-${esc(post.parts[i])}${foot}`, buttons);
+    const number = n === 1 ? "" : `<b>${i + 1}/${n}</b>
+`;
+    last = await send(cfg, cfg.ownerChatId, `${head}${number}${esc(post.parts[i])}${foot}`, buttons);
     await rememberPreview(db, last, post.id, i, post.version);
   }
   await setState(db, "preview_message", last);
@@ -1172,7 +1209,7 @@ async function maybePublish(db, cfg, now) {
     await setState(db, "next_day", null);
     const preview = Number(await getState(db, "preview_message"));
     if (preview) await dropButtons(cfg, cfg.ownerChatId, preview);
-    const title = esc(post.title || "цепочка");
+    const title = esc(post.title || "пост");
     await send(cfg, cfg.ownerChatId, out.permalink ? `✅ Вышло в Threads: <a href="${out.permalink}">${title}</a>` : `✅ Вышло в Threads: ${title}`);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -1230,7 +1267,7 @@ async function archiveSummary(db, cfg, now) {
     cfg.ownerChatId,
     `🎉 Разобрала весь архив канала.
 
-Голосовых: ${total}. Из них получилось цепочек для Threads: <b>${ready2}</b>. Остальные — анонсы, приветствия, короткие ответы или незаконченные мысли, их видно на странице /bank.
+Голосовых: ${total}. Из них получилось постов для Threads: <b>${ready2}</b>. Остальные — анонсы, приветствия, короткие ответы или незаконченные мысли, их видно на странице /bank.
 
 Готовых постов хватит примерно до <b>${until}</b>. Новые голосовые я подхватываю сама и ставлю в конец очереди.`
   );
@@ -1243,14 +1280,14 @@ async function statusText(db, cfg, now) {
   const lines = ["📊 <b>Как дела у бота</b>", ""];
   lines.push(`Голосовых в канале нашла: ${total}`);
   lines.push(`Ещё разбираю: ${c.new}${await getState(db, "caught_up") === "1" ? "" : " (и продолжаю искать в архиве)"}`);
-  lines.push(`Готовых цепочек в очереди: <b>${c.queued}</b>${c.queued ? ` — хватит примерно до ${ruDate(addDays(today, c.queued), true)}` : ""}`);
+  lines.push(`Готовых постов в очереди: <b>${c.queued}</b>${c.queued ? ` — хватит примерно до ${ruDate(addDays(today, c.queued), true)}` : ""}`);
   lines.push(`Уже вышло в Threads: ${c.published}`);
   lines.push(`Пропущено (нет законченной мысли): ${c.skipped}`);
   if (c.rejected) lines.push(`Ты убрала: ${c.rejected}`);
   if (c.failed) lines.push(`Не получилось разобрать: ${c.failed}`);
   lines.push("");
   const nextDay = await getState(db, "next_day");
-  lines.push(nextDay ? `Следующая цепочка выйдет ${humanDay(nextDay, now, cfg.timezone)} в ${cfg.publishTime}.` : "Следующей цепочки пока нет.");
+  lines.push(nextDay ? `Следующий пост выйдет ${humanDay(nextDay, now, cfg.timezone)} в ${cfg.publishTime}.` : "Следующего поста пока нет.");
   if (await getState(db, "paused") === "1") lines.push("⏸ Публикация на паузе. Продолжить — /resume");
   const expires = await getState(db, "threads_token_expires");
   if (expires) lines.push(`Доступ к Threads продлён до ${ruDate(expires.slice(0, 10), true)} (продлеваю сама).`);
@@ -1262,7 +1299,7 @@ function capitalize(s) {
 
 // src/bot.ts
 var HELP = [
-  "Я беру голосовые из канала «Энергия и состояние» и каждый день в 19:00 публикую из них цепочку в Threads.",
+  "Я беру голосовые из канала «Энергия и состояние» и каждый день в 19:00 публикую из них пост в Threads (длинную мысль короткой цепочкой).",
   "Накануне я показываю тебе, что выйдет. Ничего не делать — значит «да».",
   "",
   "/status — сколько постов готово и когда следующий",
@@ -1416,7 +1453,7 @@ function bankPage(posts, channel, filter, key) {
   ].join("");
   const items = shown.map((p) => {
     const thought = p.thought ? `<p class="thought">${esc2(p.thought)}</p>` : "";
-    const parts = p.parts.length ? `<details${p.thought ? "" : " open"}><summary>цепочка для Threads · ${p.parts.length}</summary><ol>${p.parts.map((t) => `<li>${esc2(t)}</li>`).join("")}</ol></details>` : "";
+    const parts = p.parts.length ? `<details${p.thought ? "" : " open"}><summary>${p.parts.length === 1 ? "пост для Threads" : `цепочка для Threads · ${p.parts.length}`}</summary><ol>${p.parts.map((t) => `<li>${esc2(t)}</li>`).join("")}</ol></details>` : "";
     const transcript = p.transcript ? `<details><summary>расшифровка</summary><p class="tr">${esc2(p.transcript)}</p></details>` : "";
     const link = p.permalink ? ` · <a href="${esc2(p.permalink)}">в Threads</a>` : "";
     return `<article>

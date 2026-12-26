@@ -210,6 +210,12 @@ export async function updatePost(db: D1Database, id: number, patch: Patch): Prom
 
 // ---- state: a handful of named values ----
 
+/** New texts for many posts in one go; each version goes up, so old previews stop working. */
+export async function setParts(db: D1Database, list: { id: number; parts: string[]; version: number }[]): Promise<void> {
+  if (!list.length) return;
+  await db.batch(list.map((p) => db.prepare('UPDATE posts SET parts = ?, version = ? WHERE id = ?').bind(JSON.stringify(p.parts), p.version, p.id)));
+}
+
 export async function getState(db: D1Database, key: string): Promise<string | null> {
   const row = await db.prepare('SELECT value FROM state WHERE key = ?').bind(key).first<Row>();
   return row ? ((row.value as string | null) ?? null) : null;

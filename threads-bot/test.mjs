@@ -171,7 +171,14 @@ globalThis.fetch = async (input, init = {}) => {
   throw new Error('unexpected request to ' + req.url);
 };
 
-/** Splits the transcript into two pieces; says "no" to announcements. */
+/**
+ * A thought long enough for two posts: each half of the transcript plus a
+ * paragraph of filler, so the two do not fit in one post together.
+ */
+const FILL = 'Тут мысль идёт дальше, её словами. '.repeat(7).trim();
+const long = (text) => `${text}\n\n${FILL}`;
+
+/** Splits the transcript into two long pieces; says "no" to announcements. */
 function defaultWriter(user) {
   const transcript = user.split('РАСШИФРОВКА:\n')[1].split('\n\nПРОШЛАЯ ВЕРСИЯ')[0];
   if (transcript.startsWith('АНОНС')) return { suitable: false, reason: 'анонс эфира', title: '', posts: [] };
@@ -183,7 +190,7 @@ function defaultWriter(user) {
     reason: 'цельная мысль',
     title: rewrite ? 'Новая версия' : 'Тема ' + transcript.slice(0, 12),
     thought: 'Мысль: ' + transcript,
-    posts: [sentences.slice(0, half).join(' ') + (rewrite ? ' (по-другому)' : ''), sentences.slice(half).join(' ')],
+    posts: [long(sentences.slice(0, half).join(' ')) + (rewrite ? ' (по-другому)' : ''), long(sentences.slice(half).join(' '))],
   };
 }
 
@@ -239,8 +246,16 @@ console.log('Части по отдельности');
   const long = 'Это первое предложение про ум и тело, оно довольно длинное. '.repeat(14).trim();
   const pieces = mod.openai.fitParts([long]);
   assert.ok(pieces.length >= 2 && pieces.every((p) => p.length <= 480 && p.endsWith('.')));
-  assert.equal(mod.openai.problems(['a']), 'в цепочке 1 постов, а нужно от 2 до 4');
+  assert.equal(mod.openai.problems([]), 'в цепочке 0 постов, а нужно от 1 до 4');
+  assert.equal(mod.openai.problems(['a']), '');
   ok('слишком длинный кусок режется по концам предложений');
+
+  const { packParts } = mod.openai;
+  assert.deepEqual(packParts(['Крючок.', 'Мысль целиком.', 'Вывод.']), ['Крючок.\n\nМысль целиком.\n\nВывод.']);
+  const big = 'Длинная часть мысли. '.repeat(15).trim(); // 314 знаков
+  assert.deepEqual(packParts(['Крючок.', big, big, 'Вывод.']), ['Крючок.\n\n' + big, big + '\n\nВывод.']);
+  assert.ok(packParts(['Крючок.', big, big, 'Вывод.']).every((p) => p.length <= 480));
+  ok('то, что помещается в один пост, не режется на цепочку: соседние куски склеиваются слово в слово');
 
   const [p] = mod.channel.parsePage(postHtml({ id: 5, date: '2025-01-01T00:00:00Z', voice: 75, text: 'Про &quot;ум&quot;', reply: 'Вопрос?', from: 'Samadhi Club' }), 'into_samadhi');
   assert.deepEqual(
@@ -387,9 +402,9 @@ console.log('Ты в Telegram');
 
   reset();
   await say('/status');
-  assert.ok(lastSent().includes('Готовых цепочек в очереди: <b>3</b>'));
+  assert.ok(lastSent().includes('Готовых постов в очереди: <b>3</b>'));
   assert.ok(lastSent().includes('Уже вышло в Threads: 1'));
-  assert.ok(lastSent().includes('Следующая цепочка выйдет завтра в 19:00'));
+  assert.ok(lastSent().includes('Следующий пост выйдет завтра в 19:00'));
   ok('/status рассказывает, сколько готово и когда следующий');
 
   // Correct a piece by replying to it.
@@ -513,8 +528,8 @@ console.log('Сбои');
   writer = null;
   assert.equal(calls.write.length, 2);
   assert.ok(calls.write[1].messages.at(-1).content.startsWith('Исправь: пост 1 длиной'));
-  assert.deepEqual(JSON.parse(row(env.DB, 20).parts), ['коротко один', 'коротко два', 'коротко три']);
-  ok('слишком длинный пост модель исправляет сама');
+  assert.deepEqual(JSON.parse(row(env.DB, 20).parts), ['коротко один\n\nкоротко два\n\nкоротко три']);
+  ok('слишком длинный пост модель исправляет сама, а короткие куски склеиваются в один пост');
 
   // Meta blocking the app: the message says at which step and with which code.
   reset();
@@ -616,11 +631,11 @@ console.log('Голос без примет нейросети');
   assert.ok(fix.startsWith('Это выдаёт текст нейросети') && fix.includes('длинное тире') && fix.includes('словно') && fix.includes('под другим углом'), fix);
   assert.ok(calls.write[0].messages[0].content.includes('ПРИМЕТЫ ТЕКСТА ОТ НЕЙРОСЕТИ'));
   assert.ok(!/[—–]/.test(calls.write[0].messages[0].content), 'в правилах для модели самих тире быть не должно');
-  assert.deepEqual(JSON.parse(row(env.DB, 31).parts), ['Ребят, смотрите. Ум шумит, а вы здесь.', 'Понимаете, так можно.']);
+  assert.deepEqual(JSON.parse(row(env.DB, 31).parts), ['Ребят, смотрите. Ум шумит, а вы здесь.\n\nПонимаете, так можно.']);
   assert.equal(state(env.DB, 'style:31'), String(STYLE_VERSION));
-  const pieces31 = sent().filter((m) => /<b>\d\/\d<\/b>/.test(m.body.text)).map((m) => m.body.text.replace(/<i>Поправить кусочек.*$/s, ''));
-  assert.equal(pieces31.length, 2);
-  assert.ok(pieces31.every((t) => !/[—–]/.test(t)), pieces31.join('\n'));
+  const preview31 = sent().filter((m) => m.body.text.includes('выйдет один пост')).map((m) => m.body.text.replace(/<i>Поправить текст.*$/s, ''));
+  assert.equal(preview31.length, 1);
+  assert.ok(!/[—–]/.test(preview31[0]) && !preview31[0].includes('1/1'), preview31[0]);
   ok('новая цепочка с приметами отправляется на одну доработку; тире до превью не доходят');
 
   // The next post, rewritten under the new rules, may hold no finished thought: it is dropped and another shown.
@@ -761,6 +776,61 @@ console.log('Смысл не искажается');
   ok('переписанный по кнопке текст с искажением не подменяет старый');
   writer = null;
   checker = null;
+}
+
+console.log('Короткая мысль — один пост');
+{
+  env = makeEnv();
+  channel.length = 0;
+  channel.push({ id: 71, date: '2025-03-01T10:00:00+00:00', voice: 60 });
+  transcripts[71] = 'Состояние первично, ребят. Всё остальное подтягивается за ним. Проверьте это на себе, просто посмотрите сегодня.';
+  writer = () => ({ suitable: true, reason: 'да', title: 'Состояние', thought: 'Состояние первично.', posts: ['Состояние первично, ребят.', 'Всё остальное подтягивается за ним.'] });
+  reset();
+  await run(msk('2026-12-15', '10:00'));
+  writer = null;
+  const system = calls.write[0].messages[0].content;
+  assert.ok(system.includes('это ОДИН пост') && !system.includes('Раздели чистую мысль на'));
+  assert.deepEqual(JSON.parse(row(env.DB, 71).parts), ['Состояние первично, ребят.\n\nВсё остальное подтягивается за ним.']);
+  const shown = sent().filter((m) => m.body.text.includes('https://t.me/into_samadhi/71'));
+  assert.equal(shown.length, 1);
+  assert.ok(shown[0].body.text.startsWith('🗓 <b>Сегодня в 19:00</b> выйдет один пост') && !shown[0].body.text.includes('1/1'), shown[0].body.text);
+  assert.ok(shown[0].body.text.includes('Поправить текст'));
+  assert.deepEqual(shown[0].body.reply_markup.inline_keyboard[0].map((b) => b.callback_data), ['rw:71:1', 'no:71:1']);
+  reset();
+  await run(msk('2026-12-15', '19:00'));
+  const creates = calls.threads.filter((c) => c.path === '/v1.0/777/threads');
+  assert.equal(creates.length, 1);
+  assert.ok(!('reply_to_id' in creates[0]));
+  assert.equal(row(env.DB, 71).status, 'published');
+  ok('мысль, которая помещается в один пост, выходит одним постом, без «1/1» и без цепочки');
+
+  // What is already in the queue, cut into short pieces before this rule, is glued once, word for word.
+  env = makeEnv();
+  channel.length = 0;
+  await run(msk('2026-12-15', '09:00'));
+  env.DB.sql.prepare(`DELETE FROM state WHERE key = 'packed_v1'`).run();
+  const add = (id, status, parts) => env.DB.sql
+    .prepare(`INSERT INTO posts (id, posted_at, seconds, status, transcript, title, parts, version) VALUES (?, '2025-03-02T10:00:00+00:00', 80, ?, 'Расшифровка достаточно длинная, чтобы её можно было переписать при новых правилах, ребят.', 'Тема', ?, 1)`)
+    .run(id, status, JSON.stringify(parts));
+  add(81, 'queued', ['Крючок.', 'Мысль целиком.', 'Вывод.']);
+  add(82, 'queued', [FILL, FILL]);
+  add(83, 'published', ['Вышло.', 'Да.']);
+  env.DB.sql.prepare(`INSERT INTO state (key, value) VALUES ('style:81', ?), ('style:82', ?), ('style:83', ?), ('next_id', '81'), ('next_day', '2026-12-15')`)
+    .run(...Array(3).fill(String(mod.style.STYLE_VERSION)));
+  reset();
+  await run(msk('2026-12-15', '10:00'));
+  assert.equal(calls.write.length, 0, 'склейка без модели и без денег');
+  assert.deepEqual([JSON.parse(row(env.DB, 81).parts), row(env.DB, 81).version], [['Крючок.\n\nМысль целиком.\n\nВывод.'], 2]);
+  assert.deepEqual([JSON.parse(row(env.DB, 82).parts), row(env.DB, 82).version], [[FILL, FILL], 1]);
+  assert.deepEqual(JSON.parse(row(env.DB, 83).parts), ['Вышло.', 'Да.']);
+  assert.ok(sent().some((m) => m.body.text.startsWith('✂️ Следующий пост помещается в один пост, склеила его')));
+  assert.ok(sent().at(-1).body.reply_markup.inline_keyboard[0].some((b) => b.callback_data === 'rw:81:2'));
+  reset();
+  await press('no:81:1');
+  assert.equal(row(env.DB, 81).status, 'queued');
+  await run(msk('2026-12-15', '10:15'));
+  assert.ok(!sent().some((m) => m.body.text.startsWith('✂️')));
+  ok('посты, уже стоящие в очереди, склеиваются один раз, слово в слово; следующий приходит новым превью');
 }
 
 console.log('Файл для вставки в Cloudflare');
