@@ -5,6 +5,8 @@
 import type { Dir } from './api';
 
 /** Small description under the title «Как тут всё устроено». */
+/** First paragraph when «Как тут всё устроено» is opened. */
+export const GUIDE_ABOUT = 'Это приложение - специальный трекер любви к себе и телу, библиотека знаний и чат единомышленников. Каждый день, совершая маленькое действие - тренировку, правильное питание или практику, отмечай его здесь и собирай коллекцию драгоценных камней.';
 export const GUIDE_INTRO = 'Отмечай ежедневную заботу о теле и сознании, получай баллы и собирай коллекцию сокровищ';
 
 export const DIR_GUIDE: Record<Dir, { title: string; emoji: string; note: string; items: string[] }> = {

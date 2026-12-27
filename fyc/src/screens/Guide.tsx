@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dir } from '../api';
 import { AVATAR, STONE_ART } from '../art';
-import { DIR_GUIDE, GUIDE_INTRO, HOW_TO, RULES, WELCOME } from '../guide';
+import { DIR_GUIDE, GUIDE_ABOUT, GUIDE_INTRO, HOW_TO, RULES, WELCOME } from '../guide';
 import { dirColor, Icon } from '../ui';
 
 const DIRS: Dir[] = ['train', 'food', 'care', 'energy'];
@@ -58,6 +58,7 @@ export function GuideBlock({ startOpen, startDir }: { startOpen?: boolean; start
       </button>
       {open && (
         <div style={{ marginTop: 12 }}>
+          <p className="small muted" style={{ margin: '0 0 16px', lineHeight: 1.5 }}>{GUIDE_ABOUT}</p>
           <h3 className="label" style={{ margin: '4px 0 6px' }}>Что считается действием</h3>
           {DIRS.map((d) => (
             <Fold key={d} title={DIR_GUIDE[d].title} open={part === d} onToggle={() => tog(d)}
