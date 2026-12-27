@@ -131,7 +131,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
       </button>
       <div>
         <h1>Дневник питания</h1>
-        <p className="sub">Напиши, что ешь, и сфоткай тарелку — посчитаю калории и запишу сюда</p>
+        <p className="sub">Напиши, что ешь, и сфоткай тарелку. Я посчитаю калории и запишу сюда</p>
       </div>
 
       <div className="between">
@@ -184,7 +184,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
               {described ? (
                 <button className="btn ghost small" onClick={() => send('')} disabled={d.left <= 0}>Посчитать без фото, по описанию</button>
               ) : (
-                <div className="tiny muted" style={{ textAlign: 'center' }}>Сначала напиши пару слов — так калории считаются намного точнее</div>
+                <div className="tiny muted" style={{ textAlign: 'center' }}>Сначала напиши пару слов, так калории считаются намного точнее</div>
               )}
               <div className="tiny muted" style={{ textAlign: 'center' }}>
                 {d.left > 0 ? `Осталось на сегодня: ${d.left} из ${d.limit}` : 'На сегодня распознавания закончились. Можно добавить вручную'}
@@ -231,7 +231,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
                   )}
                   {e.comment && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>{e.comment}</p>}
                   <div className="tiny muted">
-                    {e.edited ? 'Цифры поправлены вручную' : `Примерная оценка по фото${e.confidence === 'low' ? ', тут не очень уверена — поправь, если знаешь точнее' : ''}`}
+                    {e.edited ? 'Цифры поправлены вручную' : `Примерная оценка по фото${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
                   </div>
                   <div className="row" style={{ gap: 8 }}>
                     <button className="btn ghost small" style={{ flex: 1 }} onClick={() => setEdit(e)}>Поправить</button>

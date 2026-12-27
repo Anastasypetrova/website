@@ -166,7 +166,7 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
           <h2>Отметить действие</h2>
           <span className="small muted">+10 баллов</span>
         </div>
-        <p className="small muted" style={{ margin: '-4px 0 0' }}>Сделала — нажми. Сомневаешься — загляни в «?»</p>
+        <p className="small muted" style={{ margin: '-4px 0 0' }}>Сделала? Нажми. Сомневаешься? Загляни в «?»</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
           {ACTIONS.map((a) => {
             const n = me.todayCounts[a.dir];
@@ -197,7 +197,7 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
         </div>
         <div className="col" style={{ flex: 1, gap: 2 }}>
           <span className="b">Дневник питания</span>
-          <span className="tiny muted">Сфоткай тарелку — посчитаю калории и БЖУ</span>
+          <span className="tiny muted">Сфоткай тарелку, и я посчитаю калории и БЖУ</span>
         </div>
         <Icon name="right" size={18} color="var(--muted)" />
       </button>
