@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
+import { addToHome, canAddToHome } from '../tg';
 import { api, plural, type Me } from '../api';
 import { STONE_ART } from '../art';
 import { Icon, Switch } from '../ui';
@@ -6,6 +8,8 @@ import { AskCard } from './Groups';
 
 export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const { me, session } = ctx;
+  const [homeOk, setHomeOk] = useState(false);
+  useEffect(() => { canAddToHome().then(setHomeOk); }, []);
 
   async function setRemind(on: boolean) {
     const m = await ctx.run(api<Me>('/api/remind', { method: 'POST', body: { on } }));
@@ -55,6 +59,16 @@ export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
         </div>
         <Icon name="right" size={18} color="var(--muted)" />
       </button>
+      {homeOk && (
+        <button className="list-btn" onClick={() => addToHome(() => { setHomeOk(false); ctx.toast('Готово! Клуб теперь на рабочем столе ♡'); })}>
+          <Icon name="phone" size={22} color="var(--accent-text)" />
+          <div className="col" style={{ flex: 1, gap: 2 }}>
+            <span className="b">Добавить на рабочий стол</span>
+            <span className="tiny muted">Иконка клуба на экране телефона, открывается в одно касание</span>
+          </div>
+          <Icon name="right" size={18} color="var(--muted)" />
+        </button>
+      )}
       <button className="list-btn" onClick={() => ctx.openGuide()}>
         <Icon name="help" size={22} color="var(--accent-text)" />
         <div className="col" style={{ flex: 1, gap: 2 }}>

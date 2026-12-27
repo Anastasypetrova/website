@@ -17,6 +17,10 @@ type WebApp = {
   enableClosingConfirmation?(): void;
   disableClosingConfirmation?(): void;
   requestWriteAccess?(cb: (ok: boolean) => void): void;
+  addToHomeScreen?(): void;
+  checkHomeScreenStatus?(cb: (status: 'unsupported' | 'unknown' | 'added' | 'missed') => void): void;
+  onEvent?(name: string, cb: () => void): void;
+  offEvent?(name: string, cb: () => void): void;
 };
 
 export const webApp: WebApp | null = (window as any).Telegram?.WebApp?.initData !== undefined ? (window as any).Telegram.WebApp : null;
@@ -86,4 +90,25 @@ export function setChrome(bg: string) {
 export function confirm(msg: string): Promise<boolean> {
   if (webApp?.showConfirm && webApp.isVersionAtLeast?.('6.2')) return new Promise((res) => webApp!.showConfirm!(msg, res));
   return Promise.resolve(window.confirm(msg));
+}
+
+/** Whether a home screen shortcut can be offered: true when supported and not added yet. Never hangs. */
+export function canAddToHome(): Promise<boolean> {
+  try {
+    if (!webApp?.addToHomeScreen || !webApp.isVersionAtLeast?.('8.0')) return Promise.resolve(false);
+    if (!webApp.checkHomeScreenStatus) return Promise.resolve(true);
+    return new Promise((res) => {
+      const t = setTimeout(() => res(true), 1500);
+      webApp!.checkHomeScreenStatus!((st) => { clearTimeout(t); res(st !== 'added' && st !== 'unsupported'); });
+    });
+  } catch { return Promise.resolve(false); }
+}
+
+/** Telegram's own "add to home screen" dialog; calls back once the icon is added. */
+export function addToHome(onAdded: () => void) {
+  try {
+    const done = () => { webApp?.offEvent?.('homeScreenAdded', done); onAdded(); };
+    webApp?.onEvent?.('homeScreenAdded', done);
+    webApp?.addToHomeScreen?.();
+  } catch { /* older Telegram */ }
 }

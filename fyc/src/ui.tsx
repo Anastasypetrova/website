@@ -34,7 +34,8 @@ export const ICONS = {
   train: 'M6 7v10 M18 7v10 M3 9v6 M21 9v6 M6 12h12',
   food: 'M3 11h18 M5 11a7 7 0 0 0 14 0 M12 4v4 M8.5 5.5l1.2 2.3 M15.5 5.5l-1.2 2.3',
   care: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z',
-  energy: 'M13 2L4 14h7l-1 8 9-12h-7z'
+  energy: 'M13 2L4 14h7l-1 8 9-12h-7z',
+  phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M11 18h2'
 } as const;
 
 export function Icon({ name, size = 20, width = 1.8, color = 'currentColor', style }: { name: keyof typeof ICONS; size?: number; width?: number; color?: string; style?: CSSProperties }) {
