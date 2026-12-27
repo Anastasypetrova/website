@@ -14,6 +14,17 @@ const ACTIONS: { dir: Dir; label: string }[] = [
 ];
 export const ACTION_LIMIT = 3;
 
+/** Greeting line before anything is ticked: a new one each day, never a reproach. */
+const DAY_LINES = [
+  'Каждый день — маленький шаг для тела',
+  'Сделай сегодня что-то хорошее для своего тела',
+  'Тело помнит заботу. Подари ему немного сегодня',
+  'Одно маленькое действие в день — и молодость остаётся с тобой',
+  'Сегодня отличный день, чтобы позаботиться о себе',
+  'Немного движения, хорошей еды и заботы — и день прожит не зря'
+];
+const dayLine = () => DAY_LINES[Math.floor(Date.now() / 86400000) % DAY_LINES.length];
+
 export function StoneRing({ me, size = 124 }: { me: Me; size?: number }) {
   const r = 54, c = 2 * Math.PI * r;
   const frac = me.next ? Math.min(1, me.into / me.span) : 1;
@@ -70,7 +81,7 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
     <>
       <div>
         <h1>Привет, {session.user.firstName}</h1>
-        <p className="sub">{me.actionsToday ? `Действий сегодня: ${me.actionsToday}` : 'Сегодня пока ничего не отмечено'}</p>
+        <p className="sub">{me.actionsToday ? `Сегодня ты уже сделала для себя: ${me.actionsToday} ${plural(me.actionsToday, 'шаг', 'шага', 'шагов')} ♡` : dayLine()}</p>
       </div>
 
       <div ref={guideRef} style={{ scrollMarginTop: 8 }}>
