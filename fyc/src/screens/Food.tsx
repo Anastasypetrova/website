@@ -9,6 +9,15 @@ export interface FoodEntry {
   id: number; day: string; at: number; dish: string; kcal: number; protein: number; fat: number; carbs: number;
   items: { name: string; grams: number; kcal: number }[]; comment: string; confidence: string; source: string; edited: boolean;
 }
+interface Label {
+  product: string; fromTable: boolean; per100: Totals; simple: string; flags: { name: string; why: string; level: 'bad' | 'warn' }[];
+  good: string; verdict: 'good' | 'sometimes' | 'replace'; swap: string;
+}
+const VERDICT = {
+  good: { text: 'Хороший выбор', color: '#3fb07a' },
+  sometimes: { text: 'Можно иногда', color: '#e3b05a' },
+  replace: { text: 'Лучше заменить', color: '#e07a5f' }
+} as const;
 interface Totals { kcal: number; protein: number; fat: number; carbs: number }
 interface Diary {
   day: string; today: string; items: FoodEntry[]; total: Totals; week: { day: string; kcal: number }[];
@@ -26,8 +35,8 @@ function dayName(day: string, today: string) {
 }
 const time = (ms: number) => new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
-/** Shrinks a photo to at most 1024px on the long side, as JPEG: smaller upload, same estimate. */
-async function shrink(file: File): Promise<string> {
+/** Shrinks a photo (1024px on the long side by default, more for labels so the text stays readable), as JPEG. */
+async function shrink(file: File, maxSide = 1024): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((ok, fail) => {
@@ -36,7 +45,7 @@ async function shrink(file: File): Promise<string> {
       i.onerror = () => fail(new Error('Не получилось открыть фото. Попробуй другое'));
       i.src = url;
     });
-    const k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * k);
     c.height = Math.round(img.naturalHeight * k);
@@ -94,6 +103,10 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const [fix, setFix] = useState('');
   const [saving, setSaving] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const labelFile = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState(false);
+  const [label, setLabel] = useState<Label | null>(null);
+  const [grams, setGrams] = useState('');
 
   useEffect(() => {
     let live = true;
@@ -124,6 +137,30 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
     } finally {
       if (file.current) file.current.value = '';
     }
+  }
+
+  async function onLabel(f: File | undefined) {
+    if (!f) return;
+    setReading(true);
+    try {
+      const r = await ctx.run(api<Label>('/api/food/label', { method: 'POST', body: { image: await shrink(f, 1568) } }));
+      if (r) { haptic('success'); setGrams(''); setLabel(r); }
+    } catch (e) {
+      ctx.toast((e as Error).message);
+    } finally {
+      setReading(false);
+      if (labelFile.current) labelFile.current.value = '';
+      ctx.run(api<Diary>('/api/food')).then((r) => r && setD(r));
+    }
+  }
+
+  async function addLabel() {
+    if (!label) return;
+    const r = await ctx.run(api<Diary>('/api/food/label/add', { method: 'POST', body: { product: label.product, per100: label.per100, grams: Number(grams), note: label.swap } }));
+    if (!r) return;
+    setD(r);
+    setLabel(null);
+    ctx.toast('Добавила в дневник');
   }
 
   async function save() {
@@ -188,11 +225,11 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
 
       {isToday && (
         <section className="card" style={{ gap: 10 }}>
-          {busy ? (
+          {busy || reading ? (
             <div className="row" style={{ gap: 14, minHeight: 56 }}>
               <div className="spinner" />
               <div className="col" style={{ gap: 2 }}>
-                <span className="b">Считаю калории…</span>
+                <span className="b">{reading ? 'Читаю этикетку…' : 'Считаю калории…'}</span>
                 <span className="tiny muted">Обычно 5–15 секунд</span>
               </div>
             </div>
@@ -214,6 +251,10 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
               <div className="tiny muted" style={{ textAlign: 'center' }}>
                 {described ? 'Посчитаю по словам или по словам и фото вместе' : 'Напиши пару слов, и я посчитаю КБЖУ. Фото по желанию, с ним точнее'}
               </div>
+              <button className="btn ghost" onClick={() => labelFile.current?.click()} disabled={d.left <= 0}>
+                <Icon name="search" size={18} /> Сканировать этикетку
+              </button>
+              <div className="tiny muted" style={{ textAlign: 'center', marginTop: -4 }}>Сфоткай состав на упаковке, и я коротко скажу, стоит ли его есть</div>
               <div className="tiny muted" style={{ textAlign: 'center' }}>
                 {d.left > 0 ? `Осталось на сегодня: ${d.left} из ${d.limit}` : 'На сегодня подсчёты закончились. Завтра можно снова'}
               </div>
@@ -225,6 +266,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
             </div>
           )}
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+          <input ref={labelFile} type="file" accept="image/*" hidden onChange={(e) => onLabel(e.target.files?.[0])} />
         </section>
       )}
 
@@ -262,7 +304,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
                   )}
                   {e.comment && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>{e.comment}</p>}
                   <div className="tiny muted">
-                    {e.edited ? 'Пересчитано по твоему описанию' : `Примерная оценка ${e.source === 'text' ? 'по описанию' : 'по фото'}${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
+                    {e.source === 'label' ? 'Посчитано по этикетке' : e.edited ? 'Пересчитано по твоему описанию' : `Примерная оценка ${e.source === 'text' ? 'по описанию' : 'по фото'}${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
                   </div>
                   <div className="row" style={{ gap: 8 }}>
                     <button className="btn ghost small" style={{ flex: 1 }} onClick={() => { setEdit(e); setFix(e.items.length ? e.items.map((i) => `${i.name} ${i.grams} г`).join(', ') : e.dish); }}>Поправить</button>
@@ -275,6 +317,37 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
         })}
         <p className="tiny muted" style={{ margin: 0, textAlign: 'center' }}>Оценка примерная, ±20–30%: масло и соусы не всегда видно. Фото не сохраняются, только цифры.</p>
       </section>
+
+      {label && (
+        <Sheet title={label.product} onClose={() => setLabel(null)}>
+          <div className="row" style={{ gap: 10 }}>
+            <span style={{ width: 12, height: 12, borderRadius: '50%', background: VERDICT[label.verdict].color, flex: 'none' }} />
+            <span style={{ fontSize: 20, fontWeight: 500 }}>{VERDICT[label.verdict].text}</span>
+          </div>
+          {label.good && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>👍 {label.good}</p>}
+          {label.flags.length > 0 && (
+            <div className="col" style={{ gap: 6 }}>
+              {label.flags.map((f, i) => (
+                <div key={i} className="small" style={{ lineHeight: 1.4 }}>
+                  <span style={{ color: f.level === 'bad' ? '#e07a5f' : 'var(--food-ink)', fontWeight: 600 }}>{f.level === 'bad' ? '✕' : '!'} {f.name}</span>
+                  <span className="muted">: {f.why}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {label.swap && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>💡 {label.swap}</p>}
+          <div className="col" style={{ gap: 6 }}>
+            <span className="tiny muted">На 100 г: {label.per100.kcal} ккал{label.fromTable ? '' : ' (примерно, таблицу не видно)'}</span>
+            <Macros t={label.per100} />
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <input className="input" inputMode="numeric" value={grams} onChange={(e) => setGrams(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="Сколько съела, г" style={{ flex: 1 }} />
+            <button className="btn" onClick={addLabel} disabled={!Number(grams)} style={{ flex: 'none' }}>В дневник</button>
+          </div>
+          {Number(grams) > 0 && <div className="tiny muted" style={{ marginTop: -6 }}>Это примерно {Math.round(label.per100.kcal * Number(grams) / 100)} ккал</div>}
+        </Sheet>
+      )}
 
       {edit && (
         <Sheet title="Поправить" onClose={() => setEdit(null)}>
