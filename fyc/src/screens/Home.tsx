@@ -5,6 +5,7 @@ import { STONE_ART } from '../art';
 import { haptic } from '../tg';
 import { dirColor, dirInk, Icon } from '../ui';
 import { DirSheet, GuideBlock } from './Guide';
+import { FoodBanner } from './Food';
 
 const ACTIONS: { dir: Dir; label: string }[] = [
   { dir: 'train', label: 'Тренировки' },
@@ -52,10 +53,6 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
   const [busy, setBusy] = useState<string>('');
   const [sheet, setSheet] = useState<Dir | null>(null);
   const left = me.next ? me.next.at - me.total : 0;
-  const [kcal, setKcal] = useState<number | null>(null);
-  useEffect(() => {
-    api<{ total: { kcal: number } }>('/api/food').then((d) => setKcal(d.total.kcal)).catch(() => setKcal(0));
-  }, []);
   const doneLine = useMemo(() => {
     const n = me.actionsToday;
     if (!n) return DAY_LINE;
@@ -165,19 +162,7 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
         ))}
       </section>
 
-      <button onClick={() => go('food')} aria-label="Открыть дневник питания"
-        style={{ position: 'relative', overflow: 'hidden', display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: '18px 18px', border: 'none', borderRadius: 24, textAlign: 'left', color: '#16111E', background: 'linear-gradient(135deg, #ffd38a 0%, #e3b05a 55%, #e8956a 100%)', boxShadow: '0 8px 24px rgba(227,176,90,.35)' }}>
-        <div aria-hidden style={{ position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: '50%', background: 'rgba(255,255,255,.22)' }} />
-        <div className="col" style={{ flex: 1, gap: 6, position: 'relative' }}>
-          <span style={{ alignSelf: 'flex-start', fontSize: 11, fontWeight: 600, letterSpacing: '.08em', padding: '3px 8px', borderRadius: 999, background: 'rgba(255,255,255,.55)' }}>НОВОЕ</span>
-          <span style={{ fontSize: 21, fontWeight: 500, lineHeight: 1.15 }}>Дневник питания</span>
-          <span style={{ fontSize: 13, lineHeight: 1.35, opacity: 0.8 }}>Напиши, что на тарелке, и сфоткай. Посчитаю калории и БЖУ</span>
-          <span style={{ fontSize: 14, fontWeight: 600 }}>{kcal === null ? '\u00a0' : kcal ? `Сегодня: ${kcal} ккал` : 'Сегодня пока пусто'}</span>
-        </div>
-        <div style={{ position: 'relative', flex: 'none', width: 60, height: 60, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(0,0,0,.12)' }}>
-          <Icon name="camera" size={28} color="#16111E" />
-        </div>
-      </button>
+      <FoodBanner ctx={ctx} />
 
       <section className="col">
         <div className="between">

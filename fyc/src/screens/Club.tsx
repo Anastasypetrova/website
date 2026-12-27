@@ -6,6 +6,7 @@ import { openLink } from '../tg';
 import { Icon, ICONS, Loading, Steps } from '../ui';
 import type { Material } from '../api';
 import { PlayAll, Row, useLibrary } from './Library';
+import { FoodBanner } from './Food';
 
 type Part = 'about' | 'included' | 'cancel';
 
@@ -50,6 +51,8 @@ export function Club({ ctx }: { ctx: Ctx }) {
           </>
         )}
       </section>
+
+      <FoodBanner ctx={ctx} />
 
       <section className="col">
         <h2 className="label">О клубе</h2>

@@ -61,6 +61,29 @@ function Macros({ t, big }: { t: Totals; big?: boolean }) {
   );
 }
 
+/** Bright card that leads to the diary (home screen and the Club page), with today's calories. */
+export function FoodBanner({ ctx }: { ctx: Ctx }) {
+  const [kcal, setKcal] = useState<number | null>(null);
+  useEffect(() => {
+    api<{ total: { kcal: number } }>('/api/food').then((d) => setKcal(d.total.kcal)).catch(() => setKcal(0));
+  }, []);
+  return (
+    <button onClick={() => ctx.go('food')} aria-label="Открыть дневник питания"
+      style={{ position: 'relative', overflow: 'hidden', display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: 18, border: 'none', borderRadius: 24, textAlign: 'left', color: '#0F2414', background: 'linear-gradient(135deg, #c8f0a8 0%, #7fd47e 50%, #3fb07a 100%)', boxShadow: '0 8px 24px rgba(63,176,122,.35)' }}>
+      <div aria-hidden style={{ position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: '50%', background: 'rgba(255,255,255,.25)' }} />
+      <div className="col" style={{ flex: 1, gap: 6, position: 'relative' }}>
+        <span style={{ alignSelf: 'flex-start', fontSize: 11, fontWeight: 600, letterSpacing: '.08em', padding: '3px 8px', borderRadius: 999, background: 'rgba(255,255,255,.6)' }}>НОВОЕ</span>
+        <span style={{ fontSize: 21, fontWeight: 500, lineHeight: 1.15 }}>Дневник питания</span>
+        <span style={{ fontSize: 13, lineHeight: 1.35, opacity: 0.85 }}>Напиши, что на тарелке, и сфоткай. Посчитаю калории и БЖУ</span>
+        <span style={{ fontSize: 14, fontWeight: 600 }}>{kcal === null ? '\u00a0' : kcal ? `Сегодня: ${kcal} ккал` : 'Сегодня пока пусто'}</span>
+      </div>
+      <div style={{ position: 'relative', flex: 'none', width: 60, height: 60, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(0,0,0,.12)' }}>
+        <Icon name="camera" size={28} color="#0F2414" />
+      </div>
+    </button>
+  );
+}
+
 export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const [day, setDay] = useState<string>('');
   const [d, setD] = useState<Diary | null>(null);
