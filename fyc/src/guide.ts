@@ -4,7 +4,7 @@
  */
 import type { Dir } from './api';
 
-/** First line inside «Как тут всё устроено». */
+/** Small description under the title «Как тут всё устроено». */
 export const GUIDE_INTRO = 'Отмечай ежедневную заботу о теле и сознании, получай баллы и собирай коллекцию сокровищ';
 
 export const DIR_GUIDE: Record<Dir, { title: string; emoji: string; note: string; items: string[] }> = {

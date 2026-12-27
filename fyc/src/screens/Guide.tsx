@@ -52,13 +52,12 @@ export function GuideBlock({ startOpen, startDir }: { startOpen?: boolean; start
         </div>
         <div className="col" style={{ flex: 1, gap: 2 }}>
           <span style={{ fontSize: 17, fontWeight: 500 }}>Как тут всё устроено</span>
-          <span className="tiny muted">Что отмечать, как растёт камень, как слушать</span>
+          <span className="tiny muted">{GUIDE_INTRO}</span>
         </div>
         <Icon name="right" size={18} color="var(--muted)" style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
       </button>
       {open && (
         <div style={{ marginTop: 12 }}>
-          <p style={{ margin: '0 0 14px', fontSize: 16, lineHeight: 1.45 }}>{GUIDE_INTRO}</p>
           <h3 className="label" style={{ margin: '4px 0 6px' }}>Что считается действием</h3>
           {DIRS.map((d) => (
             <Fold key={d} title={DIR_GUIDE[d].title} open={part === d} onToggle={() => tog(d)}
