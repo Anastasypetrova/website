@@ -1,0 +1,31 @@
+name = "komnata-app"
+main = "worker/index.ts"
+compatibility_date = "2026-08-01"
+workers_dev = true
+preview_urls = false
+
+# The built app (npm run build -> dist) is packed into worker/static.gen.ts and served by the worker itself.
+# /api/* and /bot/* go to the code in worker/, everything else is the app.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "komnata"
+# Paste the id that `npx wrangler d1 create komnata` prints.
+database_id = "PASTE-DATABASE-ID-HERE"
+
+# Reminders: every 5 minutes the worker looks for people whose practice time has come.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+# The closed channel of Samadhi Club. The bot must be an admin there, otherwise everyone looks like a stranger.
+CLUB_CHANNEL_ID = "-1002569151920"
+# Where strangers go to subscribe.
+SUBSCRIBE_URL = "https://t.me/tribute/app?startapp=sr53"
+# The address of this worker once deployed, e.g. https://komnata-app.<you>.workers.dev
+APP_URL = "https://komnata-app.PASTE-YOUR-SUBDOMAIN.workers.dev"
+
+# Secrets: never values here.
+#   npx wrangler secret put BOT_TOKEN        (from @BotFather)
+#   npx wrangler secret put WEBHOOK_SECRET   (any long random string)
+#   npx wrangler secret put ADMIN_IDS        (Telegram ids that see the admin, comma separated: 1419601456)
