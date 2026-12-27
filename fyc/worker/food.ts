@@ -101,7 +101,7 @@ async function estimate(env: Env, image: string, mediaType: string, text: string
 function row(r: any) {
   return {
     id: r.id, day: r.day, at: r.at, dish: r.dish, kcal: r.kcal, protein: r.protein, fat: r.fat, carbs: r.carbs,
-    items: JSON.parse(r.items || '[]'), comment: r.note || '', confidence: r.confidence || '', edited: !!r.edited
+    items: JSON.parse(r.items || '[]'), comment: r.note || '', confidence: r.confidence || '', source: r.source || 'photo', edited: !!r.edited
   };
 }
 
@@ -140,7 +140,7 @@ export async function foodRoutes(env: Env, req: Request, path: string, uid: numb
 
     const today = dayOf(env);
     const limit = limitOf(env);
-    if ((await usedToday(env, uid, today)) >= limit) throw new HttpError(429, `Сегодня уже ${limit} распознаваний, это максимум на день. Можно добавить блюдо вручную`);
+    if ((await usedToday(env, uid, today)) >= limit) throw new HttpError(429, `Сегодня уже ${limit} распознаваний, это максимум на день. Завтра можно снова`);
 
     const e = await estimate(env, image, mediaType, text);
     if (!e.is_food) throw new HttpError(422, 'Кажется, на фото нет еды. Попробуй другое фото');

@@ -7,7 +7,7 @@ import { Sheet } from './Club';
 
 export interface FoodEntry {
   id: number; day: string; at: number; dish: string; kcal: number; protein: number; fat: number; carbs: number;
-  items: { name: string; grams: number; kcal: number }[]; comment: string; confidence: string; edited: boolean;
+  items: { name: string; grams: number; kcal: number }[]; comment: string; confidence: string; source: string; edited: boolean;
 }
 interface Totals { kcal: number; protein: number; fat: number; carbs: number }
 interface Diary {
@@ -74,7 +74,7 @@ export function FoodBanner({ ctx }: { ctx: Ctx }) {
       <div className="col" style={{ flex: 1, gap: 6, position: 'relative' }}>
         <span style={{ alignSelf: 'flex-start', fontSize: 11, fontWeight: 600, letterSpacing: '.08em', padding: '3px 8px', borderRadius: 999, background: 'rgba(255,255,255,.6)' }}>НОВОЕ</span>
         <span style={{ fontSize: 21, fontWeight: 500, lineHeight: 1.15 }}>Дневник питания</span>
-        <span style={{ fontSize: 13, lineHeight: 1.35, opacity: 0.85 }}>Напиши, что на тарелке, и сфоткай. Посчитаю калории и БЖУ</span>
+        <span style={{ fontSize: 13, lineHeight: 1.35, opacity: 0.85 }}>Напиши, что съела, или сфоткай. Посчитаю КБЖУ</span>
         <span style={{ fontSize: 14, fontWeight: 600 }}>{kcal === null ? '\u00a0' : kcal ? `Сегодня: ${kcal} ккал` : 'Сегодня пока пусто'}</span>
       </div>
       <div style={{ position: 'relative', flex: 'none', width: 60, height: 60, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(0,0,0,.12)' }}>
@@ -154,7 +154,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
       </button>
       <div>
         <h1>Дневник питания</h1>
-        <p className="sub">Напиши, что ешь, и сфоткай тарелку. Я посчитаю калории и запишу сюда</p>
+        <p className="sub">Напиши, что съела, или добавь фото. Я посчитаю калории и БЖУ и запишу сюда</p>
       </div>
 
       <div className="between">
@@ -197,24 +197,30 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
           ) : d.enabled ? (
             <>
               <label className="col" style={{ gap: 6 }}>
-                <span className="small b">Что на тарелке?</span>
+                <span className="small b">Что ты съела?</span>
                 <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
                   placeholder="Например: гречка с курицей, 200 г" />
               </label>
-              <button className="btn" onClick={() => file.current?.click()} disabled={d.left <= 0 || !described}>
-                <Icon name="camera" size={20} /> Сфоткать еду
-              </button>
-              {described ? (
-                <button className="btn ghost small" onClick={() => send('')} disabled={d.left <= 0}>Посчитать без фото, по описанию</button>
-              ) : (
-                <div className="tiny muted" style={{ textAlign: 'center' }}>Сначала напиши пару слов, так калории считаются намного точнее</div>
-              )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8 }}>
+                <button className="btn" onClick={() => send('')} disabled={d.left <= 0 || !described}>
+                  <Icon name="send" size={18} /> По словам
+                </button>
+                <button className="btn" onClick={() => file.current?.click()} disabled={d.left <= 0 || !described}>
+                  <Icon name="camera" size={18} /> С фото
+                </button>
+              </div>
               <div className="tiny muted" style={{ textAlign: 'center' }}>
-                {d.left > 0 ? `Осталось на сегодня: ${d.left} из ${d.limit}` : 'На сегодня распознавания закончились. Можно добавить вручную'}
+                {described ? 'Посчитаю по словам или по словам и фото вместе' : 'Напиши пару слов, и я посчитаю КБЖУ. Фото по желанию, с ним точнее'}
+              </div>
+              <div className="tiny muted" style={{ textAlign: 'center' }}>
+                {d.left > 0 ? `Осталось на сегодня: ${d.left} из ${d.limit}` : 'На сегодня подсчёты закончились. Завтра можно снова'}
               </div>
             </>
           ) : (
-            <div className="small muted">Распознавание по фото скоро заработает. А пока можно записывать вручную.</div>
+            <div className="col" style={{ gap: 4 }}>
+              <span className="b">Автоподсчёт КБЖУ включится совсем скоро</span>
+              <span className="small muted">Ты напишешь, что съела, или сфоткаешь тарелку, а калории, белки, жиры и углеводы я посчитаю сама.</span>
+            </div>
           )}
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
         </section>
@@ -254,7 +260,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
                   )}
                   {e.comment && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>{e.comment}</p>}
                   <div className="tiny muted">
-                    {e.edited ? 'Цифры поправлены вручную' : `Примерная оценка по фото${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
+                    {e.edited ? 'Цифры поправлены вручную' : `Примерная оценка ${e.source === 'text' ? 'по описанию' : 'по фото'}${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
                   </div>
                   <div className="row" style={{ gap: 8 }}>
                     <button className="btn ghost small" style={{ flex: 1 }} onClick={() => setEdit(e)}>Поправить</button>
@@ -265,12 +271,12 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
             </div>
           );
         })}
-        <button className="btn ghost" onClick={() => setEdit({ dish: '', kcal: 0, protein: 0, fat: 0, carbs: 0 })}>Добавить вручную</button>
-        <p className="tiny muted" style={{ margin: 0, textAlign: 'center' }}>Оценка по фото примерная, ±20–30%: масло и соусы не всегда видно. Фото не сохраняются, только цифры.</p>
+        <button className="link-btn" style={{ alignSelf: 'center', minHeight: 44, fontSize: 14 }} onClick={() => setEdit({ dish: '', kcal: 0, protein: 0, fat: 0, carbs: 0 })}>Знаю цифры точно, впишу сама</button>
+        <p className="tiny muted" style={{ margin: 0, textAlign: 'center' }}>Оценка примерная, ±20–30%: масло и соусы не всегда видно. Фото не сохраняются, только цифры.</p>
       </section>
 
       {edit && (
-        <Sheet title={edit.id ? 'Поправить' : 'Добавить вручную'} onClose={() => setEdit(null)}>
+        <Sheet title={edit.id ? 'Поправить' : 'Вписать самой'} onClose={() => setEdit(null)}>
           <label className="col" style={{ gap: 6 }}>
             <span className="small muted">Что это</span>
             <input className="input" value={edit.dish || ''} onChange={(e) => setEdit({ ...edit, dish: e.target.value })} placeholder="Например, омлет с овощами" maxLength={80} />
