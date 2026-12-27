@@ -21,7 +21,8 @@ const SYSTEM = `Ты — нутрициолог в женском клубе п�
 - dish — короткое название блюда по-русски (2–5 слов).
 - items — составляющие с весом в граммах и калориями; сумма калорий items должна совпадать с kcal.
 - comment — одно короткое тёплое предложение на «ты»: что хорошо в этой еде или что можно добавить (белок, клетчатка, зелень). Без морали и без запретов. Пиши просто, как подруга, без тире и канцелярита.
-- Если на фото нет еды или напитка, поставь is_food=false, остальные числа 0.`;
+- Если на фото или в описании нет еды или напитка, поставь is_food=false, остальные числа 0.
+- Если фото нет, оценивай по описанию и типичным порциям.`;
 
 const SCHEMA = {
   type: 'object',
@@ -98,6 +99,25 @@ async function estimate(env: Env, image: string, mediaType: string, text: string
   }
 }
 
+/** Checks the key and the daily limit, asks Claude, counts the use. Returns the values ready for the table. */
+async function count(env: Env, uid: number, rawText: string, image: string, mediaType: string) {
+  if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Подсчёт КБЖУ скоро заработает');
+  const text = rawText.trim().slice(0, 300);
+  // a few words from the member are required: they matter more for accuracy than the photo
+  if (text.length < 3) throw new HttpError(400, 'Напиши пару слов, что ты съела');
+  const today = dayOf(env);
+  const limit = limitOf(env);
+  if ((await usedToday(env, uid, today)) >= limit) throw new HttpError(429, `Сегодня уже ${limit} подсчётов, это максимум на день. Завтра можно снова`);
+  const e = await estimate(env, image, mediaType, text);
+  if (!e.is_food) throw new HttpError(422, image ? 'Кажется, на фото нет еды. Попробуй другое фото' : 'Не поняла, что это за еда. Напиши чуть подробнее');
+  await env.DB.prepare('INSERT INTO food_usage (user_id, day, n) VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').bind(uid, today).run();
+  const items = (e.items || []).slice(0, 12).map((i) => ({ name: String(i.name).slice(0, 60), grams: int(i.grams, 5000), kcal: int(i.kcal, 5000) }));
+  return {
+    dish: String(e.dish || 'Блюдо').slice(0, 80), items: JSON.stringify(items), kcal: int(e.kcal), protein: int(e.protein, 2000), fat: int(e.fat, 2000),
+    carbs: int(e.carbs, 2000), note: String(e.comment || '').slice(0, 300), confidence: e.confidence || ''
+  };
+}
+
 function row(r: any) {
   return {
     id: r.id, day: r.day, at: r.at, dish: r.dish, kcal: r.kcal, protein: r.protein, fat: r.fat, carbs: r.carbs,
@@ -127,41 +147,18 @@ export async function foodRoutes(env: Env, req: Request, path: string, uid: numb
   }
 
   if (path === '/api/food' && m === 'POST') {
-    if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Распознавание еды скоро заработает');
     const b = ((await req.json().catch(() => ({}))) || {}) as any;
-    const text = String(b.text || '').trim().slice(0, 300);
     let image = String(b.image || '');
     let mediaType = 'image/jpeg';
     const dm = image.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,/);
     if (dm) { mediaType = dm[1]; image = image.slice(dm[0].length); }
-    // a few words from the member are required: they matter more for accuracy than the photo
-    if (text.length < 3) throw new HttpError(400, 'Напиши пару слов, что это за блюдо');
     if (image.length > 6_000_000) throw new HttpError(413, 'Фото слишком большое');
-
+    const e = await count(env, uid, String(b.text || ''), image, mediaType);
     const today = dayOf(env);
-    const limit = limitOf(env);
-    if ((await usedToday(env, uid, today)) >= limit) throw new HttpError(429, `Сегодня уже ${limit} распознаваний, это максимум на день. Завтра можно снова`);
-
-    const e = await estimate(env, image, mediaType, text);
-    if (!e.is_food) throw new HttpError(422, 'Кажется, на фото нет еды. Попробуй другое фото');
-    await env.DB.prepare('INSERT INTO food_usage (user_id, day, n) VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1').bind(uid, today).run();
-    const items = (e.items || []).slice(0, 12).map((i) => ({ name: String(i.name).slice(0, 60), grams: int(i.grams, 5000), kcal: int(i.kcal, 5000) }));
     const r = await env.DB.prepare(
       'INSERT INTO food_log (user_id, day, at, dish, items, kcal, protein, fat, carbs, note, confidence, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *'
-    ).bind(uid, today, now(), String(e.dish || 'Блюдо').slice(0, 80), JSON.stringify(items), int(e.kcal), int(e.protein, 2000), int(e.fat, 2000), int(e.carbs, 2000),
-      String(e.comment || '').slice(0, 300), e.confidence || '', image ? 'photo' : 'text').first<any>();
+    ).bind(uid, today, now(), e.dish, e.items, e.kcal, e.protein, e.fat, e.carbs, e.note, e.confidence, image ? 'photo' : 'text').first<any>();
     return json({ entry: row(r), diary: await diary(env, uid, today) });
-  }
-
-  // add by hand, without recognition (does not count toward the daily limit)
-  if (path === '/api/food/manual' && m === 'POST') {
-    const b = ((await req.json().catch(() => ({}))) || {}) as any;
-    const dish = String(b.dish || '').trim().slice(0, 80);
-    if (!dish) throw new HttpError(400, 'Напиши, что это за блюдо');
-    const day = DAY.test(b.day || '') && b.day <= dayOf(env) ? b.day : dayOf(env);
-    await env.DB.prepare('INSERT INTO food_log (user_id, day, at, dish, items, kcal, protein, fat, carbs, note, confidence, source, edited) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)')
-      .bind(uid, day, now(), dish, '[]', int(b.kcal), int(b.protein, 2000), int(b.fat, 2000), int(b.carbs, 2000), '', '', 'manual').run();
-    return json(await diary(env, uid, day));
   }
 
   const mt = path.match(/^\/api\/food\/(\d+)$/);
@@ -171,9 +168,11 @@ export async function foodRoutes(env: Env, req: Request, path: string, uid: numb
     if (!r) throw new HttpError(404, 'Запись не найдена');
     if (m === 'DELETE') await env.DB.prepare('DELETE FROM food_log WHERE id = ? AND user_id = ?').bind(id, uid).run();
     else {
+      // corrected description: counted again from the words
       const b = ((await req.json().catch(() => ({}))) || {}) as any;
-      await env.DB.prepare('UPDATE food_log SET dish = ?, kcal = ?, protein = ?, fat = ?, carbs = ?, edited = 1 WHERE id = ? AND user_id = ?')
-        .bind(String(b.dish || 'Блюдо').trim().slice(0, 80), int(b.kcal), int(b.protein, 2000), int(b.fat, 2000), int(b.carbs, 2000), id, uid).run();
+      const e = await count(env, uid, String(b.text || ''), '', 'image/jpeg');
+      await env.DB.prepare("UPDATE food_log SET dish = ?, items = ?, kcal = ?, protein = ?, fat = ?, carbs = ?, note = ?, confidence = ?, source = 'text', edited = 1 WHERE id = ? AND user_id = ?")
+        .bind(e.dish, e.items, e.kcal, e.protein, e.fat, e.carbs, e.note, e.confidence, id, uid).run();
     }
     return json(await diary(env, uid, r.day));
   }

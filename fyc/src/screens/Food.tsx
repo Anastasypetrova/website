@@ -90,7 +90,9 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [open, setOpen] = useState<number | null>(null);
-  const [edit, setEdit] = useState<Partial<FoodEntry> | null>(null);
+  const [edit, setEdit] = useState<FoodEntry | null>(null);
+  const [fix, setFix] = useState('');
+  const [saving, setSaving] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -125,15 +127,15 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   }
 
   async function save() {
-    if (!edit) return;
-    const body = { dish: edit.dish, kcal: edit.kcal, protein: edit.protein, fat: edit.fat, carbs: edit.carbs, day: d!.day };
-    const r = edit.id
-      ? await ctx.run(api<Diary>(`/api/food/${edit.id}`, { method: 'PATCH', body }))
-      : await ctx.run(api<Diary>('/api/food/manual', { method: 'POST', body }));
+    if (!edit?.id || saving) return;
+    setSaving(true);
+    const r = await ctx.run(api<Diary>(`/api/food/${edit.id}`, { method: 'PATCH', body: { text: fix } }));
+    setSaving(false);
     if (!r) return;
+    haptic('success');
     setD(r);
     setEdit(null);
-    ctx.toast(edit.id ? 'Сохранила' : 'Добавила в дневник');
+    ctx.toast('Пересчитала');
   }
 
   async function remove(id: number) {
@@ -260,10 +262,10 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
                   )}
                   {e.comment && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>{e.comment}</p>}
                   <div className="tiny muted">
-                    {e.edited ? 'Цифры поправлены вручную' : `Примерная оценка ${e.source === 'text' ? 'по описанию' : 'по фото'}${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
+                    {e.edited ? 'Пересчитано по твоему описанию' : `Примерная оценка ${e.source === 'text' ? 'по описанию' : 'по фото'}${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
                   </div>
                   <div className="row" style={{ gap: 8 }}>
-                    <button className="btn ghost small" style={{ flex: 1 }} onClick={() => setEdit(e)}>Поправить</button>
+                    <button className="btn ghost small" style={{ flex: 1 }} onClick={() => { setEdit(e); setFix(e.items.length ? e.items.map((i) => `${i.name} ${i.grams} г`).join(', ') : e.dish); }}>Поправить</button>
                     <button className="btn danger small" style={{ flex: 1 }} onClick={() => remove(e.id)}>Удалить</button>
                   </div>
                 </>
@@ -271,26 +273,19 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
             </div>
           );
         })}
-        <button className="link-btn" style={{ alignSelf: 'center', minHeight: 44, fontSize: 14 }} onClick={() => setEdit({ dish: '', kcal: 0, protein: 0, fat: 0, carbs: 0 })}>Знаю цифры точно, впишу сама</button>
         <p className="tiny muted" style={{ margin: 0, textAlign: 'center' }}>Оценка примерная, ±20–30%: масло и соусы не всегда видно. Фото не сохраняются, только цифры.</p>
       </section>
 
       {edit && (
-        <Sheet title={edit.id ? 'Поправить' : 'Вписать самой'} onClose={() => setEdit(null)}>
+        <Sheet title="Поправить" onClose={() => setEdit(null)}>
           <label className="col" style={{ gap: 6 }}>
-            <span className="small muted">Что это</span>
-            <input className="input" value={edit.dish || ''} onChange={(e) => setEdit({ ...edit, dish: e.target.value })} placeholder="Например, омлет с овощами" maxLength={80} />
+            <span className="small muted">Опиши точнее, что и сколько ты съела, и я пересчитаю КБЖУ</span>
+            <textarea className="input" rows={3} value={fix} onChange={(e) => setFix(e.target.value)} maxLength={300}
+              placeholder="Например: гречка 150 г, курица 100 г, салат с ложкой масла" style={{ resize: 'none', fontFamily: 'inherit' }} />
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
-            {([['kcal', 'Калории'], ['protein', 'Белки, г'], ['fat', 'Жиры, г'], ['carbs', 'Углеводы, г']] as const).map(([k, l]) => (
-              <label key={k} className="col" style={{ gap: 6 }}>
-                <span className="small muted">{l}</span>
-                <input className="input" inputMode="numeric" value={edit[k] ? String(edit[k]) : ''} placeholder="0"
-                  onChange={(e) => setEdit({ ...edit, [k]: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
-              </label>
-            ))}
-          </div>
-          <button className="btn" onClick={save} disabled={!(edit.dish || '').trim()}>Сохранить</button>
+          <button className="btn" onClick={save} disabled={saving || fix.trim().length < 3 || !d.enabled}>
+            {saving ? 'Считаю…' : 'Пересчитать'}
+          </button>
         </Sheet>
       )}
     </>
