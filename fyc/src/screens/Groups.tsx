@@ -38,7 +38,7 @@ export function AskCard({ ctx }: { ctx: Ctx }) {
         <div style={{ fontSize: 17, fontWeight: 500 }}>Вопрос лично Анастасии</div>
       </div>
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
-        Напиши вопрос прямо здесь. Его увидит только Анастасия, другие подписчицы не увидят. Ответ придёт сюда и в чат с ботом клуба.
+        Напиши вопрос прямо здесь. Его увидит только Анастасия, больше никто. Ответ придёт сюда и в чат с ботом клуба.
       </p>
       <textarea className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000}
         placeholder="Твой вопрос" style={{ resize: 'none', fontFamily: 'inherit' }} />

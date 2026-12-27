@@ -313,7 +313,7 @@ function ChallengesAdmin({ ctx }: { ctx: Ctx }) {
   if (!d) return <Loading />;
 
   async function toggle(c: AChallenge) {
-    if (c.open && !(await confirm(`Поставить «${c.name}» на паузу? Новые участницы не смогут войти, те, кто уже внутри, останутся.`))) return;
+    if (c.open && !(await confirm(`Поставить «${c.name}» на паузу? Новые участники не смогут войти, те, кто уже внутри, останутся.`))) return;
     if (await ctx.run(api(`/api/admin/challenges/${c.id}`, { method: 'PUT', body: { open: !c.open } }))) reload();
   }
   async function create() {
@@ -335,7 +335,7 @@ function ChallengesAdmin({ ctx }: { ctx: Ctx }) {
     <>
       <div>
         <h1>Челленджи</h1>
-        <p className="sub">Участницы, отметки и напоминания</p>
+        <p className="sub">Участники, отметки и напоминания</p>
       </div>
       {d.challenges.map((c) => (
         <div key={c.id} className="card">
@@ -347,7 +347,7 @@ function ChallengesAdmin({ ctx }: { ctx: Ctx }) {
             <span className="pill" style={c.open ? undefined : { background: 'var(--surface2)', color: 'var(--muted)' }}>{c.open ? 'Идёт' : 'Пауза'}</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-            <div><div style={{ fontSize: 24 }}>{c.members}</div><div className="tiny muted">участниц</div></div>
+            <div><div style={{ fontSize: 24 }}>{c.members}</div><div className="tiny muted">участников</div></div>
             <div><div style={{ fontSize: 24 }}>{c.today}</div><div className="tiny muted">отметились сегодня</div></div>
             <div><div style={{ fontSize: 24 }}>{c.avgStreak}</div><div className="tiny muted">средний стрик</div></div>
           </div>

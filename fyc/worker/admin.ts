@@ -45,7 +45,7 @@ async function stats(env: Env, period: string) {
 
   const perUser = new Map<number, { name: string; days: Set<string> }>();
   for (const r of streakRows.results) {
-    if (!perUser.has(r.user_id)) perUser.set(r.user_id, { name: [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Участница', days: new Set() });
+    if (!perUser.has(r.user_id)) perUser.set(r.user_id, { name: [r.first_name, r.last_name].filter(Boolean).join(' ') || 'Участник', days: new Set() });
     perUser.get(r.user_id)!.days.add(r.day);
   }
   const streaks = [...perUser.entries()].map(([id, v]) => ({ id, name: v.name, streak: streakFrom(v.days, today) }))

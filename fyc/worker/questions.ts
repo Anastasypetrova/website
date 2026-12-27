@@ -33,7 +33,7 @@ export async function questionRoutes(env: Env, req: Request, path: string, user:
   if (n >= DAILY) throw new HttpError(429, `Сегодня уже ${DAILY} вопросов. Завтра можно снова`);
 
   const q = await env.DB.prepare('INSERT INTO questions (user_id, day, text, at) VALUES (?, ?, ?, ?) RETURNING id').bind(user.id, today, text, now()).first<{ id: number }>();
-  const name = [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Участница';
+  const name = [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Участник';
   const who = user.username ? `${esc(name)} (@${esc(user.username)})` : esc(name);
   let sent = 0;
   for (const a of admins(env)) {
@@ -78,7 +78,7 @@ export async function handleAnswer(env: Env, msg: any): Promise<boolean> {
   }
   await tg(env, 'sendMessage', {
     chat_id: msg.chat.id, reply_to_message_id: msg.message_id,
-    text: delivered ? '✓ Ответ отправлен' : '✓ Ответ сохранён в приложении. В Telegram отправить не получилось: она не разрешила боту писать'
+    text: delivered ? '✓ Ответ отправлен' : '✓ Ответ сохранён в приложении. В Telegram отправить не получилось: человек не разрешил боту писать'
   }).catch(() => {});
   return true;
 }

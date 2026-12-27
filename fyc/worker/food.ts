@@ -12,14 +12,15 @@ const DEFAULT_MODEL = 'claude-sonnet-5-6';
 /** Default number of recognitions per member per day; override with FOOD_DAILY_LIMIT. */
 const DEFAULT_LIMIT = 5;
 
-const SYSTEM = `Ты — нутрициолог в женском клубе про нестарение и здоровье. По фото еды (и/или описанию) оцени, что это за блюдо, примерный вес каждой составляющей, калории и БЖУ.
+const SYSTEM = `Ты — нутрициолог в клубе про нестарение и здоровье. По фото еды (и/или описанию) оцени, что это за блюдо, примерный вес каждой составляющей, калории и БЖУ.
 
 Как оценивать:
-- Порцию определяй по размеру тарелки, приборов, рук и упаковки. Если описание участницы противоречит фото, верь описанию (она знает вес и состав лучше).
+- Порцию определяй по размеру тарелки, приборов, рук и упаковки. Если описание участника противоречит фото, верь описанию (человек знает вес и состав лучше).
 - Учитывай невидимое: масло при жарке, заправки, соусы, сахар в напитках — по типичным рецептам.
 - Числа — целые, реалистичные, без завышения и занижения. Если не уверена, выбери самое вероятное значение и поставь confidence "low".
 - dish — короткое название блюда по-русски (2–5 слов).
 - items — составляющие с весом в граммах и калориями; сумма калорий items должна совпадать с kcal.
+- Пол человека неизвестен: в обращении не используй слова с родом (не «съела», «выбрала», «молодец, что купила»), строй фразы нейтрально.
 - comment — одно короткое тёплое предложение на «ты»: что хорошо в этой еде или что можно добавить (белок, клетчатка, зелень). Без морали и без запретов. Пиши просто, как подруга, без тире и канцелярита.
 - Если на фото или в описании нет еды или напитка, поставь is_food=false, остальные числа 0.
 - Если фото нет, оценивай по описанию и типичным порциям.`;
@@ -99,11 +100,11 @@ async function ask<T>(env: Env, system: string, schema: Record<string, unknown>,
 async function estimate(env: Env, image: string, mediaType: string, text: string): Promise<Estimate> {
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mediaType as 'image/jpeg', data: image } });
-  content.push({ type: 'text', text: `Описание от участницы: ${text}` });
+  content.push({ type: 'text', text: `Описание от участника: ${text}` });
   return ask<Estimate>(env, SYSTEM, SCHEMA, content);
 }
 
-const LABEL_SYSTEM = `Ты — нутрициолог в женском клубе про нестарение и здоровье. На фото этикетка продукта: состав и/или таблица пищевой ценности. Разбери её для участницы.
+const LABEL_SYSTEM = `Ты — нутрициолог в клубе про нестарение и здоровье. На фото этикетка продукта: состав и/или таблица пищевой ценности. Разбери её коротко и понятно.
 
 - product — короткое название продукта по-русски (по упаковке или по составу).
 - per100 — КБЖУ на 100 г (или 100 мл) из таблицы на упаковке. Если таблицы не видно, оцени по составу и поставь from_table=false. Числа целые.
@@ -112,7 +113,8 @@ const LABEL_SYSTEM = `Ты — нутрициолог в женском клуб
 - good — что в продукте хорошего, одной фразой (белок, клетчатка, короткий честный состав). Пустая строка, если хвалить нечего.
 - verdict: "good" — хороший выбор, "sometimes" — можно иногда, "replace" — лучше заменить.
 - swap — чем заменить или как улучшить, одной фразой; пустая строка, если продукт хороший.
-- Пиши просто, тепло, на «ты», как подруга. Без запугивания, без морали, без тире и канцелярита.
+- Пол человека неизвестен: в обращении не используй слова с родом (не «съела», «выбрала», «молодец, что купила»), строй фразы нейтрально.
+- Пиши просто, тепло, на «ты», по-дружески. Без запугивания, без морали, без тире и канцелярита.
 - Если на фото нет этикетки или ничего не читается, поставь is_label=false, остальное пустое и нули.`;
 
 const LABEL_SCHEMA = {
@@ -156,10 +158,10 @@ const spend = (env: Env, uid: number) =>
 async function count(env: Env, uid: number, rawText: string, image: string, mediaType: string) {
   const text = rawText.trim().slice(0, 300);
   // a few words from the member are required: they matter more for accuracy than the photo
-  if (text.length < 3) throw new HttpError(400, 'Напиши пару слов, что ты съела');
+  if (text.length < 3) throw new HttpError(400, 'Напиши пару слов, что было на тарелке');
   await guard(env, uid);
   const e = await estimate(env, image, mediaType, text);
-  if (!e.is_food) throw new HttpError(422, image ? 'Кажется, на фото нет еды. Попробуй другое фото' : 'Не поняла, что это за еда. Напиши чуть подробнее');
+  if (!e.is_food) throw new HttpError(422, image ? 'Кажется, на фото нет еды. Попробуй другое фото' : 'Не получилось понять, что это за еда. Напиши чуть подробнее');
   await spend(env, uid);
   const items = (e.items || []).slice(0, 12).map((i) => ({ name: String(i.name).slice(0, 60), grams: int(i.grams, 5000), kcal: int(i.kcal, 5000) }));
   return {
@@ -240,7 +242,7 @@ export async function foodRoutes(env: Env, req: Request, path: string, uid: numb
   if (path === '/api/food/label/add' && m === 'POST') {
     const b = ((await req.json().catch(() => ({}))) || {}) as any;
     const g = int(b.grams, 3000);
-    if (!g) throw new HttpError(400, 'Напиши, сколько граммов ты съела');
+    if (!g) throw new HttpError(400, 'Напиши, сколько граммов');
     const p = b.per100 || {};
     const k = g / 100;
     const product = String(b.product || 'Продукт').slice(0, 80);

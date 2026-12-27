@@ -227,7 +227,7 @@ export async function groupId(env: Env): Promise<string> {
 
 function senderName(m: any): string {
   if (m.sender_chat) return m.sender_chat.title || 'Канал';
-  return [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Участница';
+  return [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Участник';
 }
 
 const small = (f: any) => (f && (f.file_size || 0) <= 20e6 ? f.file_id : undefined);
@@ -365,7 +365,7 @@ export async function importChat(env: Env, items: any[]) {
       `INSERT OR IGNORE INTO group_msgs (msg_id, user_id, name, is_author, text, kind, dur, reply_to, reply_name, reply_text, at, entities, extra, fwd, hist_reacts)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(
-      m.id, uid, post ? 'Forever Young Club' : m.name || 'Участница', author ? 1 : 0, String(m.text || '').slice(0, 4000), m.kind || 'text', dur,
+      m.id, uid, post ? 'Forever Young Club' : m.name || 'Участник', author ? 1 : 0, String(m.text || '').slice(0, 4000), m.kind || 'text', dur,
       m.replyTo || null, m.replyName || null, m.replyText || null, m.at || Date.now(),
       m.entities?.length ? JSON.stringify(m.entities) : null, Object.keys(extra).length ? JSON.stringify(extra) : null,
       m.fwd || null, m.reacts?.length ? JSON.stringify(m.reacts) : null

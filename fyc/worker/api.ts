@@ -37,7 +37,7 @@ export async function authenticate(env: Env, req: Request): Promise<Session> {
        member_checked_at = CASE WHEN ?8 > 0 THEN ?8 ELSE users.member_checked_at END`
   ).bind(user.id, user.first_name || '', user.last_name || '', user.username || '', user.photo_url || '', t, memberOk || admin ? 1 : 0,
     row?.member_ok === 1 && t - (row?.member_checked_at || 0) < MEMBER_TTL ? 0 : t).run();
-  if (!memberOk && !admin) throw new HttpError(403, 'Приложение открыто только для участниц канала Forever Young Club');
+  if (!memberOk && !admin) throw new HttpError(403, 'Приложение открыто только для подписчиков канала Forever Young Club');
   return { user, admin };
 }
 

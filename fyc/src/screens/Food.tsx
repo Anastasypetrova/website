@@ -97,7 +97,7 @@ export function FoodBanner({ ctx }: { ctx: Ctx }) {
       <div className="col" style={{ flex: 1, gap: 6, position: 'relative' }}>
         <span style={{ alignSelf: 'flex-start', fontSize: 11, fontWeight: 600, letterSpacing: '.08em', padding: '3px 8px', borderRadius: 999, background: 'rgba(255,255,255,.6)' }}>НОВОЕ</span>
         <span style={{ fontSize: 21, fontWeight: 500, lineHeight: 1.15 }}>Дневник питания</span>
-        <span style={{ fontSize: 13, lineHeight: 1.35, opacity: 0.85 }}>Напиши, что съела, или сфоткай. Посчитаю КБЖУ</span>
+        <span style={{ fontSize: 13, lineHeight: 1.35, opacity: 0.85 }}>Напиши, что было на тарелке, или сфоткай. Посчитаю КБЖУ</span>
         <span style={{ fontSize: 14, fontWeight: 600 }}>{kcal === null ? '\u00a0' : kcal ? `Сегодня: ${kcal} ккал` : 'Сегодня пока пусто'}</span>
       </div>
       <div style={{ position: 'relative', flex: 'none', width: 60, height: 60, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 12px rgba(0,0,0,.12)' }}>
@@ -158,7 +158,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   function needWords() {
     if (described) return true;
     noteRef.current?.focus();
-    ctx.toast('Сначала напиши пару слов, что ты съела');
+    ctx.toast('Сначала напиши пару слов, что было на тарелке');
     return false;
   }
 
@@ -183,7 +183,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
     if (!r) return;
     setD(r);
     setLabel(null);
-    ctx.toast('Добавила в дневник');
+    ctx.toast('Добавлено в дневник');
   }
 
   async function save() {
@@ -195,7 +195,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
     haptic('success');
     setD(r);
     setEdit(null);
-    ctx.toast('Пересчитала');
+    ctx.toast('Пересчитано');
   }
 
   async function remove(id: number) {
@@ -203,7 +203,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
     if (!r) return;
     setD(r);
     setOpen(null);
-    ctx.toast('Убрала из дневника');
+    ctx.toast('Убрано из дневника');
   }
 
   const max = Math.max(1, ...d.week.map((w) => w.kcal));
@@ -264,7 +264,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
             </div>
           ) : d.enabled ? (
             <>
-              <h2 style={{ fontSize: 19 }}>Что ты съела?</h2>
+              <h2 style={{ fontSize: 19 }}>Что было на тарелке?</h2>
               <input ref={noteRef} className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
                 placeholder="Например: гречка с курицей, 200 г" />
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
@@ -290,7 +290,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
           ) : (
             <div className="col" style={{ gap: 4 }}>
               <span className="b">Автоподсчёт КБЖУ включится совсем скоро</span>
-              <span className="small muted">Ты напишешь, что съела, или сфоткаешь тарелку, а калории, белки, жиры и углеводы я посчитаю сама.</span>
+              <span className="small muted">Напиши, что было на тарелке, или сфоткай её, и калории, белки, жиры и углеводы посчитаются сами.</span>
             </div>
           )}
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
@@ -377,7 +377,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
           </div>
           <div className="row" style={{ gap: 8 }}>
             <input className="input" inputMode="numeric" value={grams} onChange={(e) => setGrams(e.target.value.replace(/\D/g, '').slice(0, 4))}
-              placeholder="Сколько съела, г" style={{ flex: 1 }} />
+              placeholder="Сколько граммов" style={{ flex: 1 }} />
             <button className="btn" onClick={addLabel} disabled={!Number(grams)} style={{ flex: 'none' }}>В дневник</button>
           </div>
           {Number(grams) > 0 && <div className="tiny muted" style={{ marginTop: -6 }}>Это примерно {Math.round(label.per100.kcal * Number(grams) / 100)} ккал</div>}
@@ -387,7 +387,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
       {edit && (
         <Sheet title="Поправить" onClose={() => setEdit(null)}>
           <label className="col" style={{ gap: 6 }}>
-            <span className="small muted">Опиши точнее, что и сколько ты съела, и я пересчитаю КБЖУ</span>
+            <span className="small muted">Опиши точнее, что и сколько было на тарелке, и я пересчитаю КБЖУ</span>
             <textarea className="input" rows={3} value={fix} onChange={(e) => setFix(e.target.value)} maxLength={300}
               placeholder="Например: гречка 150 г, курица 100 г, салат с ложкой масла" style={{ resize: 'none', fontFamily: 'inherit' }} />
           </label>

@@ -104,7 +104,7 @@ export function Library({ ctx, onOpened, openId }: { ctx: Ctx; onOpened?: () => 
       list = items.filter((m) => m.tags.includes(view.tag));
     } else {
       title = 'Избранное';
-      desc = 'Всё, что ты отметила сердечком';
+      desc = 'Всё, что отмечено сердечком';
       const byId = new Map(items.map((m) => [m.id, m]));
       list = ctx.me.saved.map((id) => byId.get(id)).filter((m): m is Material => !!m);
     }
@@ -150,7 +150,7 @@ export function Library({ ctx, onOpened, openId }: { ctx: Ctx; onOpened?: () => 
       {found ? (
         <section className="col">
           <h2 className="label">Нашлось: {found.length}</h2>
-          {found.length === 0 && <p className="muted" style={{ margin: 0 }}>Ничего не нашлось. Анастасия увидит, что ты это искала, и, может, запишет об этом.</p>}
+          {found.length === 0 && <p className="muted" style={{ margin: 0 }}>Ничего не нашлось. Анастасия увидит, что это искали, и, может, запишет об этом.</p>}
           <PlayAll list={found} />
           {found.map((m) => <Row key={m.id} ctx={ctx} m={m} list={found} onOpen={() => open(m)} />)}
         </section>
@@ -231,7 +231,7 @@ async function toggleFav(ctx: Ctx, m: Material) {
   if (me) {
     ctx.setMe(me);
     haptic(was ? 'light' : 'success');
-    ctx.toast(was ? 'Убрала из избранного' : 'Добавила в избранное ♡');
+    ctx.toast(was ? 'Убрано из избранного' : 'Добавлено в избранное ♡');
   }
 }
 

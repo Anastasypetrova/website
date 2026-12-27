@@ -20,7 +20,7 @@ const DAY_LINE = 'Каждый день - маленький шаг любви �
 /** After something is ticked: one of these, picked at random each time the count changes. */
 const DONE_LINES: ((n: string) => string)[] = [
   (n) => `Каждый день - маленькое действие: ${n} к любви к себе ♡`,
-  (n) => `Сегодня ты уже подарила себе ${n} заботы ♡`,
+  (n) => `Сегодня в твоей копилке заботы уже ${n} ♡`,
   (n) => `Твоё тело говорит спасибо: ${n} любви сегодня ♡`,
   (n) => `Ты на пути к себе: уже ${n} сегодня ♡`,
   (n) => `Молодость любит заботу: сегодня ${n} для тела ♡`
@@ -169,7 +169,7 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
           <h2>Отметить действие</h2>
           <span className="small muted">+10 баллов</span>
         </div>
-        <p className="small muted" style={{ margin: '-4px 0 0' }}>Сделала? Нажми. Сомневаешься? Загляни в «?»</p>
+        <p className="small muted" style={{ margin: '-4px 0 0' }}>Сделано? Нажми. Сомневаешься? Загляни в «?»</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 10 }}>
           {ACTIONS.map((a) => {
             const n = me.todayCounts[a.dir];

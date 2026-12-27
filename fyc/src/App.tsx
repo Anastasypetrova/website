@@ -116,9 +116,9 @@ export function App() {
       <div className="app">
         <div className="center">
           <img src={AVATAR} alt="" width={84} height={84} style={{ borderRadius: '50%' }} />
-          <h2>{locked ? 'Это приложение для участниц клуба' : 'Не получилось открыть'}</h2>
+          <h2>{locked ? 'Это приложение для участников клуба' : 'Не получилось открыть'}</h2>
           <p className="muted" style={{ margin: 0 }}>
-            {locked ? 'Оно открывается тем, кто подписан на закрытый канал Forever Young Club. Если ты только что оформила подписку, подожди минуту и попробуй снова.' : error.text}
+            {locked ? 'Оно открывается тем, кто подписан на закрытый канал Forever Young Club. Если подписка оформлена только что, подожди минуту и попробуй снова.' : error.text}
           </p>
           <button className="btn" onClick={load} style={{ minWidth: 200 }}>Попробовать снова</button>
         </div>
@@ -139,7 +139,7 @@ export function App() {
   const initial = (session.user.firstName || '?').slice(0, 1).toUpperCase();
 
   return (
-    <PlayerProvider mediaToken={session.mediaToken} onEarned={(m, p) => { setMe(m); toast(`Дослушала! +${p} баллов в Энергию`); }}>
+    <PlayerProvider mediaToken={session.mediaToken} onEarned={(m, p) => { setMe(m); toast(`Дослушано! +${p} баллов в Энергию`); }}>
     <div className="app">
       <header className="top">
         <div className="brand">

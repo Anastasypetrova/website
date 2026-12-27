@@ -309,7 +309,7 @@ export function Chat({ ctx }: { ctx: Ctx }) {
     <>
       <div className="row" style={{ gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <h1>Чат участниц</h1>
+          <h1>Чат клуба</h1>
           <p className="sub">Всё, что пишут в группе клуба</p>
         </div>
       </div>
