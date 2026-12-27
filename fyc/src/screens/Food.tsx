@@ -56,19 +56,33 @@ async function shrink(file: File, maxSide = 1024): Promise<string> {
   }
 }
 
-function Macros({ t, big }: { t: Totals; big?: boolean }) {
-  const cells: [string, number][] = [['Белки', t.protein], ['Жиры', t.fat], ['Углеводы', t.carbs]];
+const heroBtn = { width: 40, height: 40, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 } as const;
+
+const MACRO_COLORS = { protein: '#6f9fe0', fat: '#f0bc3c', carbs: '#ec8a62' };
+
+function Macros({ t, onHero }: { t: Totals; onHero?: boolean }) {
+  const cells: [string, number, string][] = [['Белки', t.protein, MACRO_COLORS.protein], ['Жиры', t.fat, MACRO_COLORS.fat], ['Углеводы', t.carbs, MACRO_COLORS.carbs]];
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
-      {cells.map(([l, v]) => (
-        <div key={l} style={{ background: 'var(--surface2)', borderRadius: 14, padding: big ? '10px 12px' : '6px 10px' }}>
-          <div className="tiny muted">{l}</div>
-          <div style={{ fontSize: big ? 18 : 15 }}>{v} г</div>
+      {cells.map(([l, v, c]) => (
+        <div key={l} style={{ background: onHero ? 'rgba(255,255,255,.55)' : 'var(--surface2)', borderRadius: 14, padding: '9px 11px' }}>
+          <div className="row" style={{ gap: 6 }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: c, flex: 'none' }} />
+            <span style={{ fontSize: 12, opacity: onHero ? 0.75 : 1 }} className={onHero ? '' : 'muted'}>{l}</span>
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 500, marginTop: 2 }}>{v} г</div>
         </div>
       ))}
     </div>
   );
 }
+
+/** Icon and colour of a diary entry by how it was counted. */
+const SOURCE = {
+  photo: { icon: 'camera', bg: '#bfe8b0' },
+  text: { icon: 'send', bg: '#cfe0f7' },
+  label: { icon: 'search', bg: '#ffd9b8' }
+} as const;
 
 /** Bright card that leads to the diary (home screen and the Club page), with today's calories. */
 export function FoodBanner({ ctx }: { ctx: Ctx }) {
@@ -104,6 +118,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const [saving, setSaving] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const labelFile = useRef<HTMLInputElement>(null);
+  const noteRef = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
   const [label, setLabel] = useState<Label | null>(null);
   const [grams, setGrams] = useState('');
@@ -137,6 +152,14 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
     } finally {
       if (file.current) file.current.value = '';
     }
+  }
+
+  /** Words and photo need a few words first: say so and put the cursor in the field. */
+  function needWords() {
+    if (described) return true;
+    noteRef.current?.focus();
+    ctx.toast('Сначала напиши пару слов, что ты съела');
+    return false;
   }
 
   async function onLabel(f: File | undefined) {
@@ -188,35 +211,41 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
 
   return (
     <>
-      <button className="link-btn row" style={{ fontSize: 15, gap: 4, alignSelf: 'flex-start', minHeight: 44 }} onClick={onBack}>
-        <Icon name="back" size={18} /> Назад
-      </button>
-      <div>
-        <h1>Дневник питания</h1>
-        <p className="sub">Напиши, что съела, или добавь фото. Я посчитаю калории и БЖУ и запишу сюда</p>
+      <div className="between" style={{ marginTop: -4 }}>
+        <button className="link-btn row" style={{ fontSize: 15, gap: 4, minHeight: 44 }} onClick={onBack}>
+          <Icon name="back" size={18} /> Назад
+        </button>
+        {d.enabled && isToday && <span className="pill" style={{ alignSelf: 'center' }}>Подсчётов: {d.left} из {d.limit}</span>}
       </div>
+      <h1 style={{ marginTop: -6 }}>Дневник питания</h1>
 
-      <div className="between">
-        <button className="round-btn" onClick={() => setDay(shift(d.day, -1))} aria-label="Предыдущий день"><Icon name="back" size={18} /></button>
-        <div className="b" style={{ fontSize: 17 }}>{dayName(d.day, d.today)}</div>
-        <button className="round-btn" onClick={() => setDay(shift(d.day, 1))} disabled={isToday} aria-label="Следующий день" style={{ opacity: isToday ? 0.3 : 1 }}><Icon name="right" size={18} /></button>
-      </div>
-
-      <section className="card big" style={{ gap: 14 }}>
-        <div className="row" style={{ alignItems: 'baseline', gap: 8 }}>
-          <span style={{ fontSize: 40, lineHeight: 1 }}>{d.total.kcal}</span>
-          <span className="muted">ккал{d.items.length ? ` · ${d.items.length} ${plural(d.items.length, 'приём', 'приёма', 'приёмов')} пищи` : ''}</span>
+      <section style={{ position: 'relative', overflow: 'hidden', borderRadius: 28, padding: 18, color: '#0F2414', display: 'flex', flexDirection: 'column', gap: 14,
+        background: 'linear-gradient(150deg, #d6f5bd 0%, #8fdc88 45%, #46b47c 100%)', boxShadow: '0 10px 28px rgba(63,176,122,.3)' }}>
+        <div aria-hidden style={{ position: 'absolute', right: -40, top: -40, width: 150, height: 150, borderRadius: '50%', background: 'rgba(255,255,255,.22)' }} />
+        <div className="between" style={{ position: 'relative' }}>
+          <button onClick={() => setDay(shift(d.day, -1))} aria-label="Предыдущий день" style={heroBtn}><Icon name="back" size={18} color="#0F2414" /></button>
+          <div style={{ fontSize: 17, fontWeight: 600 }}>{dayName(d.day, d.today)}</div>
+          <button onClick={() => setDay(shift(d.day, 1))} disabled={isToday} aria-label="Следующий день" style={{ ...heroBtn, opacity: isToday ? 0.35 : 1 }}><Icon name="right" size={18} color="#0F2414" /></button>
         </div>
-        <Macros t={d.total} big />
-        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', height: 64 }} aria-label="Калории за неделю">
+        <div style={{ position: 'relative' }}>
+          <div className="row" style={{ alignItems: 'baseline', gap: 8 }}>
+            <span style={{ fontSize: 52, lineHeight: 1, fontWeight: 500 }}>{d.total.kcal}</span>
+            <span style={{ fontSize: 16 }}>ккал</span>
+          </div>
+          <div style={{ fontSize: 13, opacity: 0.75, marginTop: 4 }}>
+            {d.items.length ? `${d.items.length} ${plural(d.items.length, 'приём', 'приёма', 'приёмов')} пищи` : 'Пока ничего не записано'}
+          </div>
+        </div>
+        <Macros t={d.total} onHero />
+        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', height: 60, position: 'relative' }} aria-label="Калории за неделю">
           {d.week.map((w) => {
             const wd = WD[new Date(w.day + 'T00:00:00Z').getUTCDay()];
             const on = w.day === d.day;
             return (
               <button key={w.day} onClick={() => setDay(w.day)} aria-label={`${dayName(w.day, d.today)}: ${w.kcal} ккал`}
-                style={{ flex: 1, height: '100%', border: 'none', background: 'transparent', padding: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 4 }}>
-                <div style={{ width: '100%', maxWidth: 26, height: `${Math.max(4, (w.kcal / max) * 44)}px`, borderRadius: 6, background: on ? 'var(--accent)' : w.kcal ? 'var(--food)' : 'var(--track)' }} />
-                <span className="tiny" style={{ color: on ? 'var(--text)' : 'var(--muted)', fontWeight: on ? 600 : 400 }}>{wd}</span>
+                style={{ flex: 1, height: '100%', border: 'none', background: 'transparent', padding: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 4, color: '#0F2414' }}>
+                <div style={{ width: '100%', maxWidth: 26, height: `${Math.max(5, (w.kcal / max) * 40)}px`, borderRadius: 7, background: on ? '#0F2414' : w.kcal ? 'rgba(255,255,255,.85)' : 'rgba(255,255,255,.4)' }} />
+                <span style={{ fontSize: 11, fontWeight: on ? 700 : 400, opacity: on ? 1 : 0.7 }}>{wd}</span>
               </button>
             );
           })}
@@ -224,9 +253,9 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
       </section>
 
       {isToday && (
-        <section className="card" style={{ gap: 10 }}>
+        <section className="card" style={{ gap: 12 }}>
           {busy || reading ? (
-            <div className="row" style={{ gap: 14, minHeight: 56 }}>
+            <div className="row" style={{ gap: 14, minHeight: 64 }}>
               <div className="spinner" />
               <div className="col" style={{ gap: 2 }}>
                 <span className="b">{reading ? 'Читаю этикетку…' : 'Считаю калории…'}</span>
@@ -235,28 +264,27 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
             </div>
           ) : d.enabled ? (
             <>
-              <label className="col" style={{ gap: 6 }}>
-                <span className="small b">Что ты съела?</span>
-                <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
-                  placeholder="Например: гречка с курицей, 200 г" />
-              </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 8 }}>
-                <button className="btn" onClick={() => send('')} disabled={d.left <= 0 || !described}>
-                  <Icon name="send" size={18} /> По словам
-                </button>
-                <button className="btn" onClick={() => file.current?.click()} disabled={d.left <= 0 || !described}>
-                  <Icon name="camera" size={18} /> С фото
-                </button>
+              <h2 style={{ fontSize: 19 }}>Что ты съела?</h2>
+              <input ref={noteRef} className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
+                placeholder="Например: гречка с курицей, 200 г" />
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8 }}>
+                {([
+                  ['send', 'По словам', '#cfe0f7', () => needWords() && send('')],
+                  ['camera', 'С фото', '#bfe8b0', () => needWords() && file.current?.click()],
+                  ['search', 'Этикетка', '#ffd9b8', () => labelFile.current?.click()]
+                ] as const).map(([icon, title, bg, go]) => (
+                  <button key={title} onClick={go} disabled={d.left <= 0}
+                    style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '14px 6px', border: 'none', borderRadius: 18, background: 'var(--surface2)', opacity: d.left <= 0 ? 0.5 : 1 }}>
+                    <span style={{ width: 46, height: 46, borderRadius: 15, background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name={icon} size={22} color="#0F2414" />
+                    </span>
+                    <span style={{ fontSize: 14, fontWeight: 500 }}>{title}</span>
+                  </button>
+                ))}
               </div>
-              <div className="tiny muted" style={{ textAlign: 'center' }}>
-                {described ? 'Посчитаю по словам или по словам и фото вместе' : 'Напиши пару слов, и я посчитаю КБЖУ. Фото по желанию, с ним точнее'}
-              </div>
-              <button className="btn ghost" onClick={() => labelFile.current?.click()} disabled={d.left <= 0}>
-                <Icon name="search" size={18} /> Сканировать этикетку
-              </button>
-              <div className="tiny muted" style={{ textAlign: 'center', marginTop: -4 }}>Сфоткай состав на упаковке, и я коротко скажу, стоит ли его есть</div>
-              <div className="tiny muted" style={{ textAlign: 'center' }}>
-                {d.left > 0 ? `Осталось на сегодня: ${d.left} из ${d.limit}` : 'На сегодня подсчёты закончились. Завтра можно снова'}
+              <div className="tiny muted" style={{ lineHeight: 1.45 }}>
+                {d.left <= 0 ? 'На сегодня подсчёты закончились. Завтра можно снова'
+                  : 'По словам или с фото: напиши пару слов, и я посчитаю КБЖУ. Этикетка: сфоткай состав на упаковке, и я коротко скажу, стоит ли его есть'}
               </div>
             </>
           ) : (
@@ -270,30 +298,37 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
         </section>
       )}
 
-      <section className="col">
-        {d.items.length === 0 && <p className="muted" style={{ margin: 0 }}>{isToday ? 'Сегодня пока ничего не записано' : 'В этот день ничего не записано'}</p>}
+      <section className="col" style={{ gap: 10 }}>
+        {d.items.length > 0 && <h2 className="label">{isToday ? 'Сегодня' : dayName(d.day, d.today)}</h2>}
+        {d.items.length === 0 && !isToday && <p className="muted" style={{ margin: 0 }}>В этот день ничего не записано</p>}
         {d.items.map((e) => {
           const ex = open === e.id;
+          const src = SOURCE[(e.source in SOURCE ? e.source : 'photo') as keyof typeof SOURCE];
           return (
-            <div key={e.id} className="card" style={{ gap: 10 }}>
+            <div key={e.id} className="card" style={{ gap: 10, padding: 14 }}>
               <button onClick={() => setOpen(ex ? null : e.id)} aria-expanded={ex}
                 style={{ display: 'flex', alignItems: 'center', gap: 12, border: 'none', background: 'transparent', padding: 0, textAlign: 'left', width: '100%' }}>
-                <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--food)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-                  <Icon name="food" color="#16111E" />
+                <div style={{ width: 44, height: 44, borderRadius: 14, background: src.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                  <Icon name={src.icon} size={20} color="#0F2414" />
                 </div>
-                <div className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <span className="b" style={{ fontSize: 15 }}>{e.dish}</span>
-                  <span className="tiny muted">{time(e.at)} · Б {e.protein} · Ж {e.fat} · У {e.carbs}</span>
+                <div className="col" style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <span style={{ fontSize: 15, fontWeight: 600 }}>{e.dish}</span>
+                  <span className="tiny" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="muted">{time(e.at)}</span>
+                    <span style={{ color: MACRO_COLORS.protein }}>Б {e.protein}</span>
+                    <span style={{ color: 'var(--food-ink)' }}>Ж {e.fat}</span>
+                    <span style={{ color: MACRO_COLORS.carbs }}>У {e.carbs}</span>
+                  </span>
                 </div>
                 <div style={{ flex: 'none', textAlign: 'right' }}>
-                  <div style={{ fontSize: 17 }}>{e.kcal}</div>
+                  <div style={{ fontSize: 19, fontWeight: 600 }}>{e.kcal}</div>
                   <div className="tiny muted">ккал</div>
                 </div>
               </button>
               {ex && (
                 <>
                   {e.items.length > 0 && (
-                    <div className="col" style={{ gap: 4 }}>
+                    <div className="col" style={{ gap: 5, padding: '10px 12px', borderRadius: 14, background: 'var(--surface2)' }}>
                       {e.items.map((i, k) => (
                         <div key={k} className="between small">
                           <span>{i.name} <span className="muted">· {i.grams} г</span></span>
@@ -302,7 +337,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
                       ))}
                     </div>
                   )}
-                  {e.comment && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>{e.comment}</p>}
+                  {e.comment && <p className="small" style={{ margin: 0, color: 'var(--body)' }}>💚 {e.comment}</p>}
                   <div className="tiny muted">
                     {e.source === 'label' ? 'Посчитано по этикетке' : e.edited ? 'Пересчитано по твоему описанию' : `Примерная оценка ${e.source === 'text' ? 'по описанию' : 'по фото'}${e.confidence === 'low' ? '. Тут я не очень уверена, поправь, если знаешь точнее' : ''}`}
                   </div>
