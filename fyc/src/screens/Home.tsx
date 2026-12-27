@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type { Ctx } from '../App';
 import { api, plural, type Dir, type Me } from '../api';
 import { STONE_ART } from '../art';
@@ -16,6 +16,14 @@ export const ACTION_LIMIT = 3;
 
 /** Greeting line before anything is ticked: never a reproach. */
 const DAY_LINE = 'Каждый день — маленький шаг любви для тела';
+/** After something is ticked: one of these, picked at random each time the count changes. */
+const DONE_LINES: ((n: string) => string)[] = [
+  (n) => `Каждый день — маленькое действие: ${n} к любви к себе ♡`,
+  (n) => `Сегодня ты уже подарила себе ${n} заботы ♡`,
+  (n) => `Твоё тело говорит спасибо: ${n} любви сегодня ♡`,
+  (n) => `Ты на пути к себе: уже ${n} сегодня ♡`,
+  (n) => `Молодость любит заботу: сегодня ${n} для тела ♡`
+];
 
 export function StoneRing({ me, size = 124 }: { me: Me; size?: number }) {
   const r = 54, c = 2 * Math.PI * r;
@@ -44,6 +52,11 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
   const [busy, setBusy] = useState<string>('');
   const [sheet, setSheet] = useState<Dir | null>(null);
   const left = me.next ? me.next.at - me.total : 0;
+  const doneLine = useMemo(() => {
+    const n = me.actionsToday;
+    if (!n) return DAY_LINE;
+    return DONE_LINES[Math.floor(Math.random() * DONE_LINES.length)](`${n} ${plural(n, 'шаг', 'шага', 'шагов')}`);
+  }, [me.actionsToday]);
 
   async function log(dir: Dir) {
     if (busy) return;
@@ -73,7 +86,7 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
     <>
       <div>
         <h1>Привет, {session.user.firstName}</h1>
-        <p className="sub">{me.actionsToday ? `Сегодня ты уже сделала для себя: ${me.actionsToday} ${plural(me.actionsToday, 'шаг', 'шага', 'шагов')} ♡` : DAY_LINE}</p>
+        <p className="sub">{doneLine}</p>
       </div>
 
       <div ref={guideRef} style={{ scrollMarginTop: 8 }}>
