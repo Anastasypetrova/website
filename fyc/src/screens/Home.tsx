@@ -15,10 +15,10 @@ const ACTIONS: { dir: Dir; label: string }[] = [
 export const ACTION_LIMIT = 3;
 
 /** Greeting line before anything is ticked: never a reproach. */
-const DAY_LINE = 'Каждый день — маленький шаг любви для тела';
+const DAY_LINE = 'Каждый день - маленький шаг любви к себе';
 /** After something is ticked: one of these, picked at random each time the count changes. */
 const DONE_LINES: ((n: string) => string)[] = [
-  (n) => `Каждый день — маленькое действие: ${n} к любви к себе ♡`,
+  (n) => `Каждый день - маленькое действие: ${n} к любви к себе ♡`,
   (n) => `Сегодня ты уже подарила себе ${n} заботы ♡`,
   (n) => `Твоё тело говорит спасибо: ${n} любви сегодня ♡`,
   (n) => `Ты на пути к себе: уже ${n} сегодня ♡`,
