@@ -4,11 +4,13 @@ import { addToHome, canAddToHome } from '../tg';
 import { api, plural, type Me } from '../api';
 import { STONE_ART } from '../art';
 import { Icon, Switch } from '../ui';
+import { Sheet } from './Club';
 import { AskCard } from './Groups';
 
 export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const { me, session } = ctx;
   const [homeOk, setHomeOk] = useState(false);
+  const [rules, setRules] = useState(false);
   useEffect(() => { canAddToHome().then(setHomeOk); }, []);
 
   async function setRemind(on: boolean) {
@@ -77,6 +79,20 @@ export function Profile({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
         </div>
         <Icon name="right" size={18} color="var(--muted)" />
       </button>
+      <button className="list-btn" onClick={() => setRules(true)}>
+        <Icon name="shield" size={22} color="var(--accent-text)" />
+        <div className="col" style={{ flex: 1, gap: 2 }}>
+          <span className="b">Правила и конфиденциальность</span>
+          <span className="tiny muted">Какие данные хранятся и кто их видит</span>
+        </div>
+        <Icon name="right" size={18} color="var(--muted)" />
+      </button>
+      {rules && (
+        <Sheet title="Правила и конфиденциальность" onClose={() => setRules(false)}>
+          <iframe src={`/privacy.html?embed=1&theme=${document.documentElement.dataset.theme || 'light'}`} title="Правила и конфиденциальность"
+            style={{ width: 'calc(100% + 40px)', margin: '0 -20px', height: '68vh', border: 'none', background: 'transparent' }} />
+        </Sheet>
+      )}
       <button className="list-btn" onClick={() => { localStorage.removeItem('fyc-welcomed'); location.reload(); }}>
         <Icon name="home" size={22} color="var(--accent-text)" />
         <span className="b" style={{ flex: 1 }}>Показать приветствие ещё раз</span>
