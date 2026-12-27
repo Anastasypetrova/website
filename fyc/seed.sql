@@ -41,4 +41,4 @@ INSERT OR REPLACE INTO challenges (id,name,rule,task,days,dir,points,group_url,a
 
 INSERT OR IGNORE INTO settings (key,value) VALUES ('groups','[{"name":"Нестарение","desc":"Делимся находками про молодость тела и лица","url":"https://t.me/+STk8VhgA1PdjZWNk","art":"ageless","tile":"#D7E6CF"},{"name":"Матрица Гаряева","desc":"Разбираемся, что это такое, и делимся опытом","url":"https://t.me/+DptoKx3uGjE1MThk","art":"dna","tile":"#E0D8F0"}]');
 INSERT OR IGNORE INTO settings (key,value) VALUES ('remind_enabled','1');
-INSERT OR IGNORE INTO settings (key,value) VALUES ('remind_text','Привет! Сегодня ещё ничего не отмечено. Даже 5 минут для тела считаются. Загляни в клуб');
+INSERT OR IGNORE INTO settings (key,value) VALUES ('remind_text','Привет! Каждый день - маленький шаг любви к себе. Даже 5 минут для тела считаются ♡ Загляни в клуб');
