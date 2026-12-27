@@ -52,6 +52,7 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
   const { me, setMe, session, run, go } = ctx;
   const [busy, setBusy] = useState<string>('');
   const [sheet, setSheet] = useState<Dir | null>(null);
+  const [undo, setUndo] = useState<Dir | ''>('');
   const left = me.next ? me.next.at - me.total : 0;
   const doneLine = useMemo(() => {
     const n = me.actionsToday;
@@ -59,18 +60,33 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
     return DONE_LINES[Math.floor(Math.random() * DONE_LINES.length)](`${n} ${plural(n, 'шаг', 'шага', 'шагов')}`);
   }, [me.actionsToday]);
 
-  async function log(dir: Dir) {
+  async function log(dir: Dir, ref = '') {
     if (busy) return;
     setBusy(dir);
     const before = me.stone.id;
-    const m = await run(api<Me>('/api/action', { method: 'POST', body: { dir } }));
+    const m = await run(api<Me>('/api/action', { method: 'POST', body: { dir, ref } }));
     setBusy('');
-    if (!m) return;
+    if (!m) return false;
     setMe(m);
     if (m.stone.id !== before) {
       haptic('success');
       ctx.toast(`Новый камень: ${m.stone.name}!`);
     } else haptic();
+    setUndo(dir);
+    return true;
+  }
+
+  /** Takes back the last mark in a direction today, for a mistaken tap. */
+  async function unlog(dir: Dir) {
+    if (busy) return;
+    setBusy(dir);
+    const m = await run(api<Me>('/api/action', { method: 'DELETE', body: { dir } }));
+    setBusy('');
+    if (!m) return;
+    setMe(m);
+    setUndo('');
+    haptic();
+    ctx.toast('Отметка отменена');
   }
 
   async function check(id: string) {
@@ -184,6 +200,13 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
                   <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.25, paddingRight: 8 }}>{a.label}</div>
                   <div className="tiny muted" style={{ marginTop: -6 }}>{full ? 'На сегодня всё' : `Сегодня: ${n}`}</div>
                 </button>
+                {n > 0 && (
+                  <button onClick={() => unlog(a.dir)} disabled={busy === a.dir} aria-label={`Отменить последнюю отметку: ${a.label}`}
+                    style={{ position: 'absolute', bottom: 8, right: 8, minHeight: 32, padding: '0 10px', border: 'none', borderRadius: 999,
+                      background: undo === a.dir ? 'var(--accent)' : 'var(--surface2)', color: undo === a.dir ? 'var(--accent-on, #16111E)' : 'var(--muted)', fontSize: 12, fontWeight: 500 }}>
+                    Отменить
+                  </button>
+                )}
                 <button onClick={() => setSheet(a.dir)} aria-label={`Что считается: ${a.label}`}
                   style={{ position: 'absolute', top: 6, right: 6, width: 40, height: 40, border: 'none', background: 'transparent', color: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="help" size={18} />
@@ -213,7 +236,8 @@ export function Home({ ctx, guide, onGuideShown }: { ctx: Ctx; guide?: { dir?: D
           </button>
         ))}
       </section>
-      {sheet && <DirSheet dir={sheet} onClose={() => setSheet(null)} />}
+      {sheet && <DirSheet dir={sheet} onClose={() => setSheet(null)} toast={ctx.toast} canMark={me.todayCounts[sheet] < ACTION_LIMIT}
+        onMark={async (t) => { const d = sheet; setSheet(null); if (await log(d, t)) ctx.toast(`Засчитано: ${t} ♡`); }} />}
     </>
   );
 }

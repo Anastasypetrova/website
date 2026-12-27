@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Dir } from '../api';
+import { api, type Dir } from '../api';
 import { AVATAR, STONE_ART } from '../art';
 import { DIR_GUIDE, GUIDE_ABOUT, GUIDE_INTRO, HOW_TO, RULES, WELCOME } from '../guide';
 import { dirColor, Icon } from '../ui';
@@ -85,7 +85,55 @@ export function GuideBlock({ startOpen, startDir }: { startOpen?: boolean; start
 }
 
 /** Bottom sheet with what counts in one direction (from the "?" on the home screen). */
-export function DirSheet({ dir, onClose }: { dir: Dir; onClose: () => void }) {
+/** Directions where a member can add her own items. */
+const OWN_DIRS: Dir[] = ['energy'];
+interface MyItem { id: number; dir: Dir; text: string }
+
+/** "Моё, что наполняет": personal items, each one a quick way to mark the action. */
+function MyItems({ dir, onMark, canMark, toast }: { dir: Dir; onMark: (text: string) => void; canMark: boolean; toast: (t: string) => void }) {
+  const [items, setItems] = useState<MyItem[] | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<MyItem[]>('/api/my-items').then(setItems).catch(() => setItems([])); }, []);
+  async function call(p: Promise<MyItem[]>) {
+    setBusy(true);
+    try { setItems(await p); return true; } catch (e) { toast((e as Error).message); return false; } finally { setBusy(false); }
+  }
+  async function add() {
+    if (text.trim().length < 2 || busy) return;
+    if (await call(api<MyItem[]>('/api/my-items', { method: 'POST', body: { dir, text } }))) setText('');
+  }
+  const mine = (items || []).filter((i) => i.dir === dir);
+  return (
+    <div className="col" style={{ gap: 10, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+      <div className="col" style={{ gap: 2 }}>
+        <span className="b">Моё, что наполняет</span>
+        <span className="tiny muted">Добавь своё. Нажми на пункт, когда сделаешь, и он засчитается</span>
+      </div>
+      {mine.map((i) => (
+        <div key={i.id} className="row" style={{ gap: 8 }}>
+          <button onClick={() => onMark(i.text)} disabled={!canMark}
+            style={{ flex: 1, minHeight: 44, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', border: 'none', borderRadius: 14, background: 'var(--surface)', textAlign: 'left', fontSize: 15, opacity: canMark ? 1 : 0.6 }}>
+            <span style={{ width: 22, height: 22, borderRadius: '50%', background: dirColor(dir), display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+              <Icon name="check" size={13} width={3} color="#16111E" />
+            </span>
+            <span style={{ flex: 1 }}>{i.text}</span>
+          </button>
+          <button className="round-btn" aria-label={`Удалить «${i.text}»`} disabled={busy}
+            onClick={() => call(api<MyItem[]>(`/api/my-items/${i.id}`, { method: 'DELETE' }))}><Icon name="trash" size={16} /></button>
+        </div>
+      ))}
+      <div className="row" style={{ gap: 8 }}>
+        <input className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={60} placeholder="Например: танцы"
+          onKeyDown={(e) => e.key === 'Enter' && add()} style={{ flex: 1 }} />
+        <button className="btn" onClick={add} disabled={busy || text.trim().length < 2} style={{ flex: 'none' }}>Добавить</button>
+      </div>
+      {!canMark && mine.length > 0 && <span className="tiny muted">На сегодня в этом направлении уже 3 отметки</span>}
+    </div>
+  );
+}
+
+export function DirSheet({ dir, onClose, onMark, canMark = true, toast }: { dir: Dir; onClose: () => void; onMark?: (text: string) => void; canMark?: boolean; toast?: (t: string) => void }) {
   return (
     <div role="dialog" aria-modal="true" aria-label={DIR_GUIDE[dir].title} onClick={onClose}
       style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,.35)', zIndex: 20, display: 'flex', alignItems: 'flex-end' }}>
@@ -100,6 +148,7 @@ export function DirSheet({ dir, onClose }: { dir: Dir; onClose: () => void }) {
         </div>
         <span className="small muted">Что считается действием · +10 баллов · до 3 раз в день</span>
         <DirList dir={dir} />
+        {onMark && OWN_DIRS.includes(dir) && <MyItems dir={dir} onMark={onMark} canMark={canMark} toast={toast || (() => {})} />}
       </div>
     </div>
   );

@@ -79,15 +79,40 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
   }
 
   if (path === '/api/action' && (m === 'POST' || m === 'DELETE')) {
-    const dir = asDir((await body(req)).dir);
+    const b = await body(req);
+    const dir = asDir(b.dir);
+    const ref = String(b.ref || '').slice(0, 60);
     if (m === 'POST') {
       const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM logs WHERE user_id = ? AND day = ? AND dir = ? AND source = 'action'").bind(uid, today, dir).first<{ n: number }>())?.n ?? 0;
       if (n >= ACTION_DAILY_LIMIT) throw new HttpError(429, `В этом направлении сегодня уже ${ACTION_DAILY_LIMIT} отметки. Завтра можно снова`);
-      await env.DB.prepare("INSERT INTO logs (user_id, day, dir, points, source, created_at) VALUES (?, ?, ?, ?, 'action', ?)").bind(uid, today, dir, ACTION_POINTS, now()).run();
+      await env.DB.prepare("INSERT INTO logs (user_id, day, dir, points, source, ref, created_at) VALUES (?, ?, ?, ?, 'action', ?, ?)").bind(uid, today, dir, ACTION_POINTS, ref, now()).run();
     } else {
       await env.DB.prepare("DELETE FROM logs WHERE id = (SELECT id FROM logs WHERE user_id = ? AND day = ? AND dir = ? AND source = 'action' ORDER BY id DESC LIMIT 1)").bind(uid, today, dir).run();
     }
     return json(await profile(env, uid));
+  }
+
+  // personal items per direction: what fills this member up
+  if (path === '/api/my-items' && m === 'GET') {
+    const r = await env.DB.prepare('SELECT id, dir, text FROM my_items WHERE user_id = ? ORDER BY id').bind(uid).all();
+    return json(r.results);
+  }
+  if (path === '/api/my-items' && m === 'POST') {
+    const b = await body(req);
+    const dir = asDir(b.dir);
+    const text = String(b.text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (text.length < 2) throw new HttpError(400, 'Напиши пару слов');
+    const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM my_items WHERE user_id = ?').bind(uid).first<{ n: number }>())?.n ?? 0;
+    if (n >= 30) throw new HttpError(400, 'Своих пунктов уже 30, это максимум. Удали ненужный');
+    await env.DB.prepare('INSERT INTO my_items (user_id, dir, text, created_at) VALUES (?, ?, ?, ?)').bind(uid, dir, text, now()).run();
+    const r = await env.DB.prepare('SELECT id, dir, text FROM my_items WHERE user_id = ? ORDER BY id').bind(uid).all();
+    return json(r.results);
+  }
+  const mi = path.match(/^\/api\/my-items\/(\d+)$/);
+  if (mi && m === 'DELETE') {
+    await env.DB.prepare('DELETE FROM my_items WHERE id = ? AND user_id = ?').bind(Number(mi[1]), uid).run();
+    const r = await env.DB.prepare('SELECT id, dir, text FROM my_items WHERE user_id = ? ORDER BY id').bind(uid).all();
+    return json(r.results);
   }
 
   let mt = path.match(/^\/api\/challenges\/([\w-]+)\/(join|leave|check)$/);

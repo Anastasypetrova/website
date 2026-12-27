@@ -222,3 +222,13 @@ CREATE TABLE IF NOT EXISTS question_replies (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS question_replies_q ON question_replies (question_id);
+
+-- personal items a member adds to a direction ("моё, что наполняет")
+CREATE TABLE IF NOT EXISTS my_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  dir TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS my_items_user ON my_items (user_id);
