@@ -122,6 +122,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   }
 
   const max = Math.max(1, ...d.week.map((w) => w.kcal));
+  const described = note.trim().length >= 3;
 
   return (
     <>
@@ -130,7 +131,7 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
       </button>
       <div>
         <h1>Дневник питания</h1>
-        <p className="sub">Сфоткай тарелку — посчитаю калории и запишу сюда</p>
+        <p className="sub">Напиши, что ешь, и сфоткай тарелку — посчитаю калории и запишу сюда</p>
       </div>
 
       <div className="between">
@@ -172,13 +173,18 @@ export function Food({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
             </div>
           ) : d.enabled ? (
             <>
-              <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
-                placeholder="Пара слов: «200 г, без масла»" />
-              <button className="btn" onClick={() => file.current?.click()} disabled={d.left <= 0}>
+              <label className="col" style={{ gap: 6 }}>
+                <span className="small b">Что на тарелке?</span>
+                <input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300}
+                  placeholder="Например: гречка с курицей, 200 г" />
+              </label>
+              <button className="btn" onClick={() => file.current?.click()} disabled={d.left <= 0 || !described}>
                 <Icon name="camera" size={20} /> Сфоткать еду
               </button>
-              {note.trim() && (
+              {described ? (
                 <button className="btn ghost small" onClick={() => send('')} disabled={d.left <= 0}>Посчитать без фото, по описанию</button>
+              ) : (
+                <div className="tiny muted" style={{ textAlign: 'center' }}>Сначала напиши пару слов — так калории считаются намного точнее</div>
               )}
               <div className="tiny muted" style={{ textAlign: 'center' }}>
                 {d.left > 0 ? `Осталось на сегодня: ${d.left} из ${d.limit}` : 'На сегодня распознавания закончились. Можно добавить вручную'}

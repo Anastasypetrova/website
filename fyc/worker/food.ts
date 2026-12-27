@@ -7,8 +7,8 @@ import { dayOf, addDays, now, json, HttpError, type Env } from './env';
  * The photo itself is never stored: only the numbers and the dish name.
  */
 
-/** Default model; override with the FOOD_MODEL variable (e.g. claude-haiku-5-5 is ~40x cheaper). */
-const DEFAULT_MODEL = 'claude-opus-5-6';
+/** Default model; override with the FOOD_MODEL variable (claude-opus-5-6 is ~2x the price, claude-haiku-5-5 far cheaper). */
+const DEFAULT_MODEL = 'claude-sonnet-5-6';
 /** Default number of recognitions per member per day; override with FOOD_DAILY_LIMIT. */
 const DEFAULT_LIMIT = 5;
 
@@ -65,7 +65,7 @@ async function estimate(env: Env, image: string, mediaType: string, text: string
   const model = env.FOOD_MODEL || DEFAULT_MODEL;
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mediaType as 'image/jpeg', data: image } });
-  content.push({ type: 'text', text: text ? `Описание от участницы: ${text}` : 'Оцени еду на фото.' });
+  content.push({ type: 'text', text: `Описание от участницы: ${text}` });
 
   // Haiku has no server-side fallback; the bigger models retry on a default fallback model if they decline.
   const fallback = model.includes('haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
@@ -134,7 +134,8 @@ export async function foodRoutes(env: Env, req: Request, path: string, uid: numb
     let mediaType = 'image/jpeg';
     const dm = image.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,/);
     if (dm) { mediaType = dm[1]; image = image.slice(dm[0].length); }
-    if (!image && !text) throw new HttpError(400, 'Пришли фото или напиши, что ты съела');
+    // a few words from the member are required: they matter more for accuracy than the photo
+    if (text.length < 3) throw new HttpError(400, 'Напиши пару слов, что это за блюдо');
     if (image.length > 6_000_000) throw new HttpError(413, 'Фото слишком большое');
 
     const today = dayOf(env);
