@@ -199,3 +199,26 @@ CREATE TABLE IF NOT EXISTS food_usage (
   n INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, day)
 );
+
+-- «Вопрос лично Анастасии»: questions from the app, the bot messages that carried them to admins, and the answers
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS questions_user ON questions (user_id, at);
+CREATE TABLE IF NOT EXISTS question_msgs (
+  chat_id INTEGER NOT NULL,
+  msg_id INTEGER NOT NULL,
+  question_id INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, msg_id)
+);
+CREATE TABLE IF NOT EXISTS question_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  question_id INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS question_replies_q ON question_replies (question_id);

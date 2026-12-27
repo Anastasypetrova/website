@@ -1,12 +1,34 @@
+import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
-import { openLink } from '../tg';
-import { ArtTile, Icon, Steps } from '../ui';
+import { api } from '../api';
+import { askWriteAccess, haptic, openLink, recall, remember } from '../tg';
+import { ArtTile, Icon } from '../ui';
 import { Challenges } from './Challenges';
 
-/** Post in the channel that explains how to write to the channel's DMs. */
-const DM_POST = 133;
+interface Question { id: number; text: string; at: number; replies: { text: string; at: number }[] }
+
+const when = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 export function AskCard({ ctx }: { ctx: Ctx }) {
+  const [list, setList] = useState<Question[] | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<Question[]>('/api/questions').then(setList).catch(() => setList([])); }, []);
+
+  async function send() {
+    if (busy || text.trim().length < 3) return;
+    setBusy(true);
+    // once: let the bot send the answer to Telegram as well
+    if (!recall<boolean>('wa', 60 * 24 * 365)) { await askWriteAccess(); remember('wa', true); }
+    const r = await ctx.run(api<Question[]>('/api/questions', { method: 'POST', body: { text } }));
+    setBusy(false);
+    if (!r) return;
+    haptic('success');
+    setText('');
+    setList(r);
+    ctx.toast('Вопрос отправлен Анастасии 💌');
+  }
+
   return (
     <div className="card">
       <div className="row">
@@ -16,11 +38,33 @@ export function AskCard({ ctx }: { ctx: Ctx }) {
         <div style={{ fontSize: 17, fontWeight: 500 }}>Вопрос лично Анастасии</div>
       </div>
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: 'var(--body)' }}>
-        Пиши в личные сообщения канала, так Анастасия точно увидит. Другие подписчики твоё сообщение не увидят.
+        Напиши вопрос прямо здесь. Его увидит только Анастасия, другие подписчицы не увидят. Ответ придёт сюда и в чат с ботом клуба.
       </p>
-      <Steps items={['Открой канал Forever Young Club', 'Внизу нажми на значок облачка', 'Напиши вопрос и отправь']} />
-      <p className="small muted" style={{ margin: 0 }}>Если значка нет, обнови Telegram.</p>
-      <button className="btn" onClick={() => openLink(`${ctx.session.channelLink}/${DM_POST}`)}>Открыть канал</button>
+      <textarea className="input" rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000}
+        placeholder="Твой вопрос" style={{ resize: 'none', fontFamily: 'inherit' }} />
+      <button className="btn" onClick={send} disabled={busy || text.trim().length < 3}>
+        <Icon name="send" size={18} /> {busy ? 'Отправляю…' : 'Отправить'}
+      </button>
+
+      {list && list.length > 0 && (
+        <div className="col" style={{ gap: 10, marginTop: 6 }}>
+          <h3 className="label" style={{ margin: 0 }}>Мои вопросы</h3>
+          {list.map((q) => (
+            <div key={q.id} className="col" style={{ gap: 8, padding: 12, borderRadius: 16, background: 'var(--surface2)' }}>
+              <div className="tiny muted">{when(q.at)}</div>
+              <div style={{ fontSize: 15, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{q.text}</div>
+              {q.replies.length === 0 ? (
+                <div className="tiny muted">Ждёт ответа</div>
+              ) : q.replies.map((r, i) => (
+                <div key={i} className="col" style={{ gap: 4, padding: '10px 12px', borderRadius: 14, background: 'var(--surface)', borderLeft: '3px solid var(--accent)' }}>
+                  <span className="tiny b" style={{ color: 'var(--accent-text)' }}>Анастасия · {when(r.at)}</span>
+                  <span style={{ fontSize: 15, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{r.text}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

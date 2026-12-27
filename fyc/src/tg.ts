@@ -16,6 +16,7 @@ type WebApp = {
   disableVerticalSwipes?(): void;
   enableClosingConfirmation?(): void;
   disableClosingConfirmation?(): void;
+  requestWriteAccess?(cb: (ok: boolean) => void): void;
 };
 
 export const webApp: WebApp | null = (window as any).Telegram?.WebApp?.initData !== undefined ? (window as any).Telegram.WebApp : null;
@@ -46,6 +47,16 @@ export function recall<T>(key: string, maxAgeMin = 180): T | null {
 }
 
 export const initData = () => webApp?.initData || '';
+
+/** Lets the bot message the user (for answers). Telegram asks once; returns false outside Telegram or on «no». */
+export function askWriteAccess(): Promise<boolean> {
+  try {
+    if (!webApp?.requestWriteAccess || !webApp.isVersionAtLeast?.('6.9')) return Promise.resolve(false);
+    return new Promise((res) => webApp!.requestWriteAccess!((ok) => res(!!ok)));
+  } catch {
+    return Promise.resolve(false);
+  }
+}
 
 /** Open a t.me link inside Telegram, other links in the browser. */
 export function openLink(url: string) {

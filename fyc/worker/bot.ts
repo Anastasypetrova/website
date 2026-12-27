@@ -1,3 +1,4 @@
+import { handleAnswer } from './questions';
 import { dayOf, isAdmin, now, type Env } from './env';
 import { tg } from './telegram';
 
@@ -109,6 +110,7 @@ export async function handleUpdate(env: Env, u: any) {
   }
 
   const msg = u.message;
+  if (msg && msg.chat?.type === 'private' && (await handleAnswer(env, msg))) return;
   if (msg && msg.chat?.type === 'private' && typeof msg.text === 'string') {
     const cmd = msg.text.split(/[\s@]/)[0];
     if (cmd === '/id') {
