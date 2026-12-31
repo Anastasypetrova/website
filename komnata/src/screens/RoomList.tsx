@@ -111,7 +111,7 @@ export function RoomList({ ctx, who }: { ctx: Ctx; who: 'nastya' | 'authors' }) 
               <Scene id={m.scene} style={{ width: 84, height: 84 }} />
               <span className="grow">
                 <b style={{ fontSize: 15, lineHeight: 1.3 }}>{m.title}</b>
-                <span className="small">{[m.dur, status(m)].filter(Boolean).join(' · ')}</span>
+                <span className="small">{[m.text && !m.audio ? 'текст' : m.dur, status(m)].filter(Boolean).join(' · ')}</span>
               </span>
               {mine.has(m.id) && <span className="tag" style={{ position: 'static', alignSelf: 'flex-start' }}>круг</span>}
             </button>

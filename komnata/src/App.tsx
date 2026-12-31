@@ -5,7 +5,7 @@ import { setChrome } from './tg';
 import { Today } from './screens/Today';
 import { RoomList } from './screens/RoomList';
 import { Room } from './screens/Room';
-import { Player } from './screens/Player';
+import { Player, TextPractice } from './screens/Player';
 import { Marked } from './screens/Marked';
 import { Feed } from './screens/Feed';
 import { Rewards } from './screens/Rewards';
@@ -16,6 +16,7 @@ export type Tab = 'today' | 'nastya' | 'authors' | 'rewards' | 'admin';
 export type Layer =
   | { kind: 'room'; med: string }
   | { kind: 'player'; med: string }
+  | { kind: 'text'; med: string }
   | { kind: 'marked'; med: string; result: ListenResult }
   | { kind: 'feed'; med: string };
 
@@ -125,6 +126,7 @@ export function App() {
         <div key={i + l.kind} style={{ display: i === layers.length - 1 ? 'contents' : 'none' }}>
           {l.kind === 'room' && <Room ctx={ctx} medId={l.med} />}
           {l.kind === 'player' && <Player ctx={ctx} medId={l.med} />}
+          {l.kind === 'text' && <TextPractice ctx={ctx} medId={l.med} />}
           {l.kind === 'marked' && <Marked ctx={ctx} medId={l.med} result={l.result} />}
           {l.kind === 'feed' && <Feed ctx={ctx} medId={l.med} />}
         </div>

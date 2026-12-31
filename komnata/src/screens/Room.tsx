@@ -118,6 +118,7 @@ export function Room({ ctx, medId }: { ctx: Ctx; medId: string }) {
           </section>
         )}
 
+        {m.audio && m.text && <button type="button" className="btn line" onClick={() => ctx.open({ kind: 'text', med: m.id })}><Icon name="book" size={18} />Текст к практике</button>}
         <button type="button" className="btn line" onClick={() => ctx.open({ kind: 'feed', med: m.id })}><Icon name="chat" size={18} />Отклики в комнате</button>
         {active && <button type="button" className="btn ghost small" onClick={stop}>Выйти из круга</button>}
       </main>

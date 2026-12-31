@@ -9,6 +9,7 @@ const PATHS: Record<string, ReactNode> = {
   chat: <path d="M4 5h16v11H9l-5 4z" />,
   back: <path d="M15 5l-7 7 7 7" />,
   play: <path d="M8 5v14l11-7z" fill="currentColor" stroke="none" />,
+  book: <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" />,
   pause: <path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor" stroke="none" />,
   bell: <><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
   lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,

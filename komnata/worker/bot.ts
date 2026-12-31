@@ -189,7 +189,7 @@ export async function sendReminders(env: Env) {
 export async function importRoute(env: Env, req: Request, url: URL): Promise<Response> {
   const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
   if (req.method === 'GET') {
-    const r = await env.DB.prepare("SELECT id, title FROM meditations WHERE file_id = '' AND body = '' ORDER BY sort").all();
+    const r = await env.DB.prepare("SELECT id, title FROM meditations WHERE file_id = '' ORDER BY sort").all();
     return json(r.results);
   }
   const id = url.searchParams.get('id') || '';
