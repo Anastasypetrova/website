@@ -1,7 +1,7 @@
 -- Practices of Samadhi Club: the club export (31.12.2026) and the list from the club admin.
 -- Sections: author (Авторские практики), day (Послания на день), other (Практики других авторов), podcast (Практики из Подкастов).
 -- Texts are copied as they are in the club. Audio: scripts/upload-audio.mjs, or send the file to the bot and pick it in the admin.
--- konc (from the old bot) and osho have no audio in the export yet; osho stays hidden until it has one.
+-- konc and osho were sent separately: put them into the export folders (see scripts/practices.json).
 INSERT OR IGNORE INTO authors (id, name, role, color, sort) VALUES
   (1, 'Вадим Зеланд', 'автор Трансерфинга', '#6F8FB8', 1),
   (2, 'Дэвид Хокинс', 'психиатр, автор книг о сознании', '#8C6FB8', 2),
@@ -359,7 +359,7 @@ INSERT OR IGNORE INTO meditations (id, title, about, author_id, kind, section, b
 Круговое дыхание без пауз между вдохом и выдохом, обычно час-полтора. Мягче холотропа по интенсивности, но тоже поднимает эмоциональный материал.
 
 🎈9D Breathwork это вариация реберфинга, короче и режиссированнее. Сорок пять минут-час, всё уложено в готовый аудиотрек, темп задаёт голос в наушниках, а не человек рядом. Плюс сильная звуковая среда и голосовые внушения по ходу.', 'breath', 0, 0, 49, 0),
-  ('osho', 'Как динамическая медитация Ошо меняет твою энергию', 'Освобождение от лишнего через хаос и неподвижность.', 0, 'room', 'podcast', '', 'gong', 285, 1, 50, 0),
+  ('osho', 'Как динамическая медитация Ошо меняет твою энергию', 'Освобождение от лишнего через хаос и неподвижность.', 0, 'room', 'podcast', '', 'gong', 285, 0, 50, 0),
   ('secret', 'Тайная 12-я комната', '', 0, 'secret', 'author', '', 'secret', 0, 0, 51, 0),
   ('bonus', 'Бонусная медитация', '', 0, 'bonus', 'author', '', 'rassvet', 0, 0, 52, 0);
 
