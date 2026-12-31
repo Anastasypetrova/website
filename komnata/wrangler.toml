@@ -11,7 +11,7 @@ preview_urls = false
 binding = "DB"
 database_name = "komnata"
 # Paste the id that `npx wrangler d1 create komnata` prints.
-database_id = "PASTE-DATABASE-ID-HERE"
+database_id = "7e7a916a-0bd4-4b7f-a57b-fdc39d1f6fa2"
 
 # Reminders: every 5 minutes the worker looks for people whose practice time has come.
 [triggers]
