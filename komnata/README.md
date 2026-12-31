@@ -54,7 +54,7 @@ UPLOAD_KEY=<WEBHOOK_SECRET> node scripts/upload-audio.mjs https://komnata-app.<�
 
 1. **Новый токен.** @BotFather → твой бот → API Token → **Revoke current token**. Старый бот на Amvera сразу перестанет работать, это нормально. Новый токен никому не показывай.
 2. **База.** Cloudflare → Storage & Databases → D1 → Create → имя `komnata`. Скопируй её `database_id` и пришли Claude (это не секрет): он впишет его в `wrangler.toml`.
-3. **Таблицы.** В этой базе открой Console, вставь всё из `schema.sql`, нажми Execute. Потом так же `seed.sql` (50 практик клуба, тайная и бонусная).
+3. **Таблицы.** В этой базе нажми **Explore Data** (не Console: она склеивает строки и портит тексты), вставь всё из `schema.sql`, у кнопки Run выбери Run all in transaction. Потом так же `seed.sql` (50 практик клуба, тайная и бонусная).
 4. **Приложение.** Workers & Pages → Create → Import a repository → репозиторий сайта → ветка с приложением. Root directory: `komnata`. Build command: `npm run build`. Deploy command: `npx wrangler deploy`. Cloudflare покажет адрес вида `https://komnata-app.<имя>.workers.dev`: пришли его Claude, он впишет его в `APP_URL`.
 5. **Секреты.** Workers → komnata-app → Settings → Variables and Secrets → Add, тип **Secret**:
    - `BOT_TOKEN`: новый токен от BotFather
