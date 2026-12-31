@@ -112,9 +112,15 @@ async function onCallback(env: Env, q: any) {
   }
 }
 
+const OLD_BOT = 'komnata_samadhi_bot';
+
 /** One-time setup: webhook, the menu button, commands. */
 export async function setup(env: Env) {
   const out: Record<string, unknown> = {};
+  // The old bot lives on Amvera with real people in it. Taking its webhook silences it, so refuse.
+  const self = await tg(env, 'getMe');
+  if (self.username === OLD_BOT) return { error: `BOT_TOKEN от старого бота @${OLD_BOT}. Ничего не подключено. Нужен токен @samadhi_komnata_app_bot` };
+  out.bot = self.username;
   out.webhook = await tg(env, 'setWebhook', {
     url: `${env.APP_URL}/bot/${env.WEBHOOK_SECRET}`,
     secret_token: env.WEBHOOK_SECRET,
@@ -124,8 +130,7 @@ export async function setup(env: Env) {
   out.menu = await tg(env, 'setChatMenuButton', { menu_button: { type: 'web_app', text: 'Комната', web_app: { url: env.APP_URL } } });
   out.commands = await tg(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Открыть комнату' }, { command: 'id', description: 'Мой номер в Телеграме' }] });
   try {
-    const me = await tg(env, 'getMe');
-    const m = await tg(env, 'getChatMember', { chat_id: env.CLUB_CHANNEL_ID, user_id: me.id });
+    const m = await tg(env, 'getChatMember', { chat_id: env.CLUB_CHANNEL_ID, user_id: self.id });
     out.botInClub = m.status;
   } catch (e) {
     out.botInClub = 'бот не видит канал клуба: добавь его админом канала (' + (e as Error).message + ')';
