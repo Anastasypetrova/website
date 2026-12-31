@@ -50,9 +50,9 @@ UPLOAD_KEY=<WEBHOOK_SECRET> node scripts/upload-audio.mjs https://komnata-app.<�
 
 ## Первый запуск
 
-Это тот же бот, что сейчас работает на Amvera, только с новым токеном. Заодно это закрывает старый хвост с засветившимся токеном.
+**У приложения свой бот: @samadhi_komnata_app_bot.** Старый @komnata_samadhi_bot работает на Amvera параллельно, в нём живые люди. Его токен не менять и в это приложение не вставлять: `/api/setup` перехватит бота, и старый замолчит (так уже было 31.12.2026, вернули через `/api/release?key=<WEBHOOK_SECRET>`).
 
-1. **Новый токен.** @BotFather → твой бот → API Token → **Revoke current token**. Старый бот на Amvera сразу перестанет работать, это нормально. Новый токен никому не показывай.
+1. **Токен.** @BotFather → @samadhi_komnata_app_bot → API Token. Никому не показывай.
 2. **База.** Cloudflare → Storage & Databases → D1 → Create → имя `komnata`. Скопируй её `database_id` и пришли Claude (это не секрет): он впишет его в `wrangler.toml`.
 3. **Таблицы.** В этой базе нажми **Explore Data** (не Console: она склеивает строки и портит тексты), вставь всё из `schema.sql`, у кнопки Run выбери Run all in transaction. Потом так же `seed.sql` (50 практик клуба, тайная и бонусная).
 4. **Приложение.** Workers & Pages → Create → Import a repository → репозиторий сайта → ветка с приложением. Root directory: `komnata`. Build command: `npm run build`. Deploy command: `npx wrangler deploy`. Cloudflare покажет адрес вида `https://komnata-app.<имя>.workers.dev`: пришли его Claude, он впишет его в `APP_URL`.
@@ -75,11 +75,11 @@ npx wrangler secret put ADMIN_IDS
 npm run deploy                          # адрес → в APP_URL в wrangler.toml, и ещё раз npm run deploy
 ```
 
-### Что со старым
+### Что со старым ботом
 
-- **Группы в Телеграме** можно оставить как есть: люди там останутся, бот просто перестанет туда вести. Практики теперь в приложении.
-- **Прогресс из старого бота** (сколько дней у кого) в новое приложение не переносится, все начинают круги заново. Если важно перенести, скачай `komnata.json` с Amvera и пришли Claude.
-- **Amvera** после смены токена можно выключить.
+- @komnata_samadhi_bot, его группы и Amvera остаются как есть, пока Настя сама не решит переводить людей.
+- Прогресс из старого бота в приложение не переносится. Данные старого бота лежат на Amvera в `komnata.json`.
+- Аудио привязано к боту (Telegram `file_id`): если сменить бота приложения, все аудио придётся загрузить заново.
 
 ## Разработка у себя
 
