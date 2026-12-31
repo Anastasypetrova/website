@@ -133,6 +133,15 @@ export async function setup(env: Env) {
   return out;
 }
 
+/** Lets the bot go: no webhook, no app button. Another program with the same token can then answer people. */
+export async function release(env: Env) {
+  return {
+    webhookRemoved: await tg(env, 'deleteWebhook', { drop_pending_updates: false }),
+    menuReset: await tg(env, 'setChatMenuButton', { menu_button: { type: 'default' } }),
+    info: { url: (await tg(env, 'getWebhookInfo')).url, bot: (await tg(env, 'getMe')).username }
+  };
+}
+
 /**
  * Every 5 minutes: whose practice time has come. One message a day with all their circles,
  * only while something is not done today.
