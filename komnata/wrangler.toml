@@ -23,7 +23,7 @@ CLUB_CHANNEL_ID = "-1002569151920"
 # Where strangers go to subscribe.
 SUBSCRIBE_URL = "https://t.me/tribute/app?startapp=sr53"
 # The address of this worker once deployed, e.g. https://komnata-app.<you>.workers.dev
-APP_URL = "https://komnata-app.PASTE-YOUR-SUBDOMAIN.workers.dev"
+APP_URL = "https://komnata-app.anastasy-petrova.workers.dev"
 
 # Secrets: never values here.
 #   npx wrangler secret put BOT_TOKEN        (from @BotFather)
