@@ -41,7 +41,7 @@ export async function authenticate(env: Env, req: Request): Promise<Session> {
 const body = async (req: Request) => ((await req.json().catch(() => ({}))) || {}) as any;
 
 async function medOrThrow(env: Env, uid: number, admin: boolean, id: string) {
-  const m = await env.DB.prepare('SELECT id, title, kind, hidden, file_id, file_size FROM meditations WHERE id = ?').bind(id).first<any>();
+  const m = await env.DB.prepare('SELECT id, title, kind, hidden, file_id, file_size, body FROM meditations WHERE id = ?').bind(id).first<any>();
   if (!m || (m.hidden && !admin)) throw new HttpError(404, 'Такой медитации нет');
   if (!canOpen(m.kind, await unlocks(env, uid), admin)) throw new HttpError(403, 'Эта комната пока закрыта');
   return m;
@@ -93,9 +93,16 @@ export async function memberRoutes(env: Env, req: Request, path: string, s: Sess
   mt = path.match(/^\/api\/listen\/([\w-]+)$/);
   if (mt && m === 'POST') {
     const med = await medOrThrow(env, uid, s.admin, mt[1]);
-    if (!playable(med)) throw new HttpError(400, 'У этой медитации пока нет аудио');
+    if (!playable(med)) throw new HttpError(400, 'У этой практики пока нет ни аудио, ни текста');
     const result = await listen(env, uid, mt[1]);
     return json({ result, state: await personState(env, uid, s.admin) });
+  }
+
+  // The text of a text practice.
+  mt = path.match(/^\/api\/text\/([\w-]+)$/);
+  if (mt && m === 'GET') {
+    const med = await medOrThrow(env, uid, s.admin, mt[1]);
+    return json({ id: med.id, title: med.title, body: med.body || '' });
   }
 
   // Feedback in a room.

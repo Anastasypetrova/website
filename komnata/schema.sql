@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS meditations (
   about TEXT NOT NULL DEFAULT '',
   author_id INTEGER NOT NULL DEFAULT 0,
   kind TEXT NOT NULL DEFAULT 'room',
+  -- where it is shown, as in the club: author (авторские), podcast (из подкастов), day (послания на день), other (других авторов)
+  section TEXT NOT NULL DEFAULT 'author',
+  -- a text practice: read in the app, then «Я сделал практику». Can go together with audio.
+  body TEXT NOT NULL DEFAULT '',
   -- which room picture: see src/scenes.ts
   scene TEXT NOT NULL DEFAULT 'izobilie',
   file_id TEXT NOT NULL DEFAULT '',

@@ -1,11 +1,12 @@
 import { HttpError, MAX_FILE, formatDuration, getSetting, json, now, setSetting, type Env } from './env';
-import { loadMeds, playable } from './game';
+import { hasAudio, loadMeds, playable } from './game';
 import { LEVELS, addDays, dayFor, levelOf } from './logic';
 import { tg } from './telegram';
 import type { Session } from './api';
 
 const body = async (req: Request) => ((await req.json().catch(() => ({}))) || {}) as any;
 
+const SECTIONS = ['author', 'podcast', 'day', 'other'];
 const SCENES = ['sost', 'lubov', 'tibet', 'konc', 'somn', 'rebenok', 'chashi', 'telo', 'izobilie', 'doverie', 'opora', 'secret', 'nidra', 'breath', 'gong', 'rassvet'];
 
 /** Everything under /api/admin, only for the ids in ADMIN_IDS. */
@@ -57,8 +58,8 @@ export async function adminRoutes(env: Env, req: Request, path: string, s: Sessi
     const todayN = Object.fromEntries(people.results.map((r) => [r.med_id, r.n]));
     return json({
       meds: meds.map((x) => ({
-        id: x.id, title: x.title, about: x.about, kind: x.kind, scene: x.scene, authorId: x.author_id, authorName: x.author_name || '',
-        hidden: !!x.hidden, audio: !!x.file_id, playable: playable(x), tooBig: x.file_size > MAX_FILE, dur: formatDuration(x.duration), today: todayN[x.id] || 0
+        id: x.id, title: x.title, about: x.about, kind: x.kind, section: x.section, body: x.body, scene: x.scene, authorId: x.author_id, authorName: x.author_name || '',
+        hidden: !!x.hidden, audio: !!x.file_id, hasAudio: hasAudio(x), playable: playable(x), tooBig: x.file_size > MAX_FILE, dur: formatDuration(x.duration), today: todayN[x.id] || 0
       })),
       authors: authors.results,
       uploads: uploads.results.map((u) => ({ id: u.id, name: u.name, dur: formatDuration(u.duration), tooBig: u.file_size > MAX_FILE, at: u.created_at })),
@@ -74,16 +75,18 @@ export async function adminRoutes(env: Env, req: Request, path: string, s: Sessi
     const scene = SCENES.includes(b.scene) ? b.scene : 'izobilie';
     const authorId = Number(b.authorId) || 0;
     const about = String(b.about || '').trim().slice(0, 600);
+    const text = String(b.body || '').trim().slice(0, 20000);
+    const section = SECTIONS.includes(b.section) ? b.section : authorId ? 'other' : 'author';
     let id = String(b.id || '');
     if (id) {
       const ex = await env.DB.prepare('SELECT id FROM meditations WHERE id = ?').bind(id).first();
       if (!ex) throw new HttpError(404, 'Такой медитации нет');
-      await env.DB.prepare('UPDATE meditations SET title = ?, about = ?, author_id = ?, scene = ? WHERE id = ?').bind(title, about, authorId, scene, id).run();
+      await env.DB.prepare('UPDATE meditations SET title = ?, about = ?, author_id = ?, scene = ?, section = ?, body = ? WHERE id = ?').bind(title, about, authorId, scene, section, text, id).run();
     } else {
       id = 'm' + Date.now().toString(36);
       const sort = (await env.DB.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM meditations').first<{ s: number }>())?.s || 0;
-      await env.DB.prepare('INSERT INTO meditations (id, title, about, author_id, kind, scene, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, title, about, authorId, 'room', scene, sort, now()).run();
+      await env.DB.prepare('INSERT INTO meditations (id, title, about, author_id, kind, section, body, scene, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, title, about, authorId, 'room', section, text, scene, sort, now()).run();
     }
     if (b.uploadId) {
       const up = await env.DB.prepare('SELECT * FROM uploads WHERE id = ?').bind(Number(b.uploadId)).first<any>();
@@ -124,7 +127,7 @@ export async function adminRoutes(env: Env, req: Request, path: string, s: Sessi
     const n = (p: number) => counts.results.find((r) => r.period === p)?.n || 0;
     const medFile = (kind: string) => {
       const x = meds.results.find((r) => r.kind === kind);
-      return x ? { id: x.id, title: x.title, ready: playable(x), dur: formatDuration(x.duration) } : null;
+      return x ? { id: x.id, title: x.title, ready: hasAudio(x), dur: formatDuration(x.duration) } : null;
     };
     const c = candle ? JSON.parse(candle) : null;
     return json({

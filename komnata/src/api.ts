@@ -1,9 +1,20 @@
 import { initData } from './tg';
 
 export interface Author { id: number; name: string; role: string; color: string }
+/** As in the club: авторские, из подкастов, послания на день, других авторов. */
+export type Section = 'author' | 'podcast' | 'day' | 'other';
+export const SECTIONS: { id: Section; title: string; sub: string }[] = [
+  { id: 'author', title: 'Авторские практики', sub: 'Большие медитации Анастасии' },
+  { id: 'podcast', title: 'Практики из подкастов', sub: 'Короткие упражнения, 1-7 минут' },
+  { id: 'day', title: 'Послания на день', sub: 'Пара минут, чтобы настроить день' },
+  { id: 'other', title: 'Практики других авторов', sub: 'Техники, которые выбрала Анастасия' },
+];
+/** What the main button says: audio is listened to, a text is opened. */
+export const actionWord = (m: { audio: boolean }) => (m.audio ? 'Слушать' : 'Открыть');
+
 export interface Med {
-  id: string; title: string; about: string; kind: 'room' | 'secret' | 'bonus'; scene: string; author: Author | null;
-  dur: string; playable: boolean; open: boolean; people: number; today: number;
+  id: string; title: string; about: string; kind: 'room' | 'secret' | 'bonus'; section: Section; scene: string; author: Author | null;
+  dur: string; audio: boolean; text: boolean; playable: boolean; open: boolean; people: number; today: number;
 }
 export interface Circle {
   id: number; med: string; period: number; done: number; status: 'active' | 'done' | 'broken' | 'stopped'; start: string;

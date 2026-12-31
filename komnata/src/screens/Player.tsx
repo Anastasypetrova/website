@@ -9,6 +9,51 @@ const fmt = (s: number) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String
 
 /** Full screen player. Listened to the end (95%) - the day counts by itself. */
 export function Player({ ctx, medId }: { ctx: Ctx; medId: string }) {
+  const m0 = ctx.st.meds.find((x) => x.id === medId);
+  if (m0 && !m0.audio && m0.text) return <TextPractice ctx={ctx} medId={medId} />;
+  return <AudioPlayer ctx={ctx} medId={medId} />;
+}
+
+/** A text practice: read it, do it, press the button - the day counts. */
+function TextPractice({ ctx, medId }: { ctx: Ctx; medId: string }) {
+  const m = ctx.st.meds.find((x) => x.id === medId)!;
+  const [body, setBody] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const done = ctx.st.markedToday.includes(medId);
+  useEffect(() => {
+    ctx.run(api<{ body: string }>(`/api/text/${medId}`)).then((r) => setBody(r ? r.body : ''));
+  }, [medId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const finish = async () => {
+    setBusy(true);
+    haptic('success');
+    const r = await ctx.run(api<{ result: ListenResult; state: State }>(`/api/listen/${medId}`, { body: {} }));
+    setBusy(false);
+    if (r) {
+      ctx.setSt(r.state);
+      ctx.replace({ kind: 'marked', med: medId, result: r.result });
+    }
+  };
+  return (
+    <div className="overlay">
+      <main className="page" style={{ paddingBottom: 'calc(110px + env(safe-area-inset-bottom))' }}>
+        <button type="button" className="back" onClick={ctx.close}><Icon name="back" size={18} /><span>Назад</span></button>
+        <div className="col" style={{ gap: 4 }}>
+          <span className="eyebrow" style={{ color: 'var(--accent)' }}>Практика</span>
+          <h1 style={{ fontSize: 24, lineHeight: 1.2 }}>{m.title}</h1>
+          <span className="small">{m.author ? `${m.author.name}, ${m.author.role}` : 'Анастасия Петрова'}</span>
+        </div>
+        <article className="card" style={{ whiteSpace: 'pre-wrap', fontSize: 16, lineHeight: 1.6 }}>{body === null ? 'Загружаю…' : body}</article>
+      </main>
+      <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, padding: '12px 18px calc(16px + env(safe-area-inset-bottom))', background: 'linear-gradient(180deg, rgba(246,239,231,0) 0%, var(--bg) 30%)' }}>
+        {done
+          ? <p className="sub" style={{ textAlign: 'center' }}>Сегодня уже засчитано ✓</p>
+          : <button type="button" className="btn main" style={{ width: '100%' }} disabled={busy || body === null} onClick={finish}><Icon name="check" size={18} />Я сделал практику</button>}
+      </div>
+    </div>
+  );
+}
+
+function AudioPlayer({ ctx, medId }: { ctx: Ctx; medId: string }) {
   const special = medId === 'reward7';
   const m = special ? null : ctx.st.meds.find((x) => x.id === medId);
   const title = special ? 'Аудио-послание от Анастасии' : m?.title || '';

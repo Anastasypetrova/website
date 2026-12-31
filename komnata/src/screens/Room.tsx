@@ -66,7 +66,7 @@ export function Room({ ctx, medId }: { ctx: Ctx; medId: string }) {
           {m.about && <p className="sub" style={{ marginTop: 6 }}>{m.about}</p>}
         </div>
 
-        {!m.playable && <div className="card sub">Анастасия скоро добавит сюда аудио. Загляни чуть позже.</div>}
+        {!m.playable && <div className="card sub">Анастасия скоро добавит сюда практику. Загляни чуть позже.</div>}
 
         {door && active && (
           <section className="dark col" style={{ gap: 10 }}>
@@ -93,7 +93,7 @@ export function Room({ ctx, medId }: { ctx: Ctx; medId: string }) {
             )}
             {active.markedToday
               ? <div className="row" style={{ color: '#3F7A5A', fontWeight: 700, justifyContent: 'center', padding: 6 }}><Icon name="check" />Сегодня уже сделано. До завтра</div>
-              : <button type="button" className="btn main" disabled={!m.playable} onClick={listen}><Icon name="play" size={18} />Слушать практику</button>}
+              : <button type="button" className="btn main" disabled={!m.playable} onClick={listen}><Icon name="play" size={18} />{m.audio ? 'Слушать практику' : 'Открыть практику'}</button>}
             <p className="small" style={{ textAlign: 'center' }}>Дослушаешь до конца - день засчитается сам</p>
           </section>
         ) : (
@@ -114,7 +114,7 @@ export function Room({ ctx, medId }: { ctx: Ctx; medId: string }) {
             )}
             <b style={{ fontSize: 17, padding: '2px 4px 0' }}>{ASK_PERIOD}</b>
             {periodButtons(!!last)}
-            {m.playable && <button type="button" className="btn ghost" onClick={listen}>Просто послушать, без круга</button>}
+            {m.playable && <button type="button" className="btn ghost" onClick={listen}>{m.audio ? 'Просто послушать, без круга' : 'Просто открыть, без круга'}</button>}
           </section>
         )}
 

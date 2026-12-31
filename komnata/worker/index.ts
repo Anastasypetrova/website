@@ -1,7 +1,7 @@
 import { HttpError, json, type Env } from './env';
 import { authenticate, media, memberRoutes } from './api';
 import { adminRoutes } from './admin';
-import { handleUpdate, sendReminders, setup } from './bot';
+import { handleUpdate, importRoute, sendReminders, setup } from './bot';
 import { serveStatic } from './static';
 
 export default {
@@ -23,6 +23,12 @@ export default {
       if (path === '/api/setup') {
         if (!env.WEBHOOK_SECRET || url.searchParams.get('key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
         return json(await setup(env));
+      }
+
+      // First fill of audio: scripts/upload-audio.mjs. Header x-upload-key = WEBHOOK_SECRET.
+      if (path.startsWith('/api/import')) {
+        if (!env.WEBHOOK_SECRET || req.headers.get('x-upload-key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
+        return await importRoute(env, req, url);
       }
 
       const mm = path.match(/^\/api\/media\/([\w-]+)$/);

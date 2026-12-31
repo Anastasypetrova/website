@@ -180,3 +180,37 @@ export async function sendReminders(env: Env) {
   }
   return { sent };
 }
+
+/**
+ * GET /api/import: meditations still without audio.
+ * POST /api/import?id=<meditation>&dur=<seconds>&name=<file>: the bot sends the file silently to the first admin,
+ * keeps Telegram's file id on the meditation and deletes the message. Files up to 20 MB (Telegram's limit for bots).
+ */
+export async function importRoute(env: Env, req: Request, url: URL): Promise<Response> {
+  const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+  if (req.method === 'GET') {
+    const r = await env.DB.prepare("SELECT id, title FROM meditations WHERE file_id = '' AND body = '' ORDER BY sort").all();
+    return json(r.results);
+  }
+  const id = url.searchParams.get('id') || '';
+  const med = await env.DB.prepare('SELECT id FROM meditations WHERE id = ?').bind(id).first();
+  if (!med) return json({ error: 'нет такой медитации: ' + id }, 404);
+  const admin = adminIds(env)[0];
+  if (!admin) return json({ error: 'ADMIN_IDS пустой' }, 400);
+  const bytes = await req.arrayBuffer();
+  if (bytes.byteLength > MAX_FILE) return json({ error: 'файл больше 20 МБ' }, 413);
+  const name = url.searchParams.get('name') || id + '.mp3';
+  const form = new FormData();
+  form.set('chat_id', String(admin));
+  form.set('disable_notification', 'true');
+  form.set('document', new File([bytes], name, { type: 'audio/mpeg' }));
+  const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendDocument`, { method: 'POST', body: form });
+  const data = (await res.json()) as { ok: boolean; result?: any; description?: string };
+  if (!data.ok) return json({ error: data.description }, 502);
+  const msg = data.result;
+  const f = msg.document || msg.audio;
+  await tg(env, 'deleteMessage', { chat_id: admin, message_id: msg.message_id }).catch(() => {});
+  const dur = Number(url.searchParams.get('dur')) || f.duration || 0;
+  await env.DB.prepare('UPDATE meditations SET file_id = ?, file_size = ?, mime = ?, duration = CASE WHEN ? > 0 THEN ? ELSE duration END WHERE id = ?').bind(f.file_id, f.file_size, 'audio/mpeg', dur, dur, id).run();
+  return json({ id, size: f.file_size });
+}

@@ -7,7 +7,7 @@ export interface Circle extends CircleRow {
 }
 
 export interface MedRow {
-  id: string; title: string; about: string; author_id: number; kind: string; scene: string;
+  id: string; title: string; about: string; author_id: number; kind: string; section: string; body: string; scene: string;
   file_id: string; file_size: number; mime: string; duration: number; hidden: number; sort: number;
   author_name: string | null; author_role: string | null; author_color: string | null;
 }
@@ -51,7 +51,9 @@ export function canOpen(kind: string, u: Unlocks, admin: boolean) {
   return true;
 }
 
-export const playable = (m: { file_id: string; file_size: number }) => !!m.file_id && m.file_size <= MAX_FILE;
+export const hasAudio = (m: { file_id: string; file_size: number }) => !!m.file_id && m.file_size <= MAX_FILE;
+/** Something to practise with: audio that can play, or a text. */
+export const playable = (m: { file_id: string; file_size: number; body?: string }) => hasAudio(m) || !!(m.body || '').trim();
 
 export async function practiceDays(env: Env, uid: number): Promise<number> {
   return (await env.DB.prepare('SELECT COUNT(DISTINCT day) AS n FROM marks WHERE user_id = ?').bind(uid).first<{ n: number }>())?.n || 0;
@@ -73,9 +75,9 @@ export async function loadMeds(env: Env, withHidden = false): Promise<MedRow[]> 
 
 export function medView(m: MedRow, u: Unlocks, admin: boolean, people: Record<string, number>, today: Record<string, number>) {
   return {
-    id: m.id, title: m.title, about: m.about, kind: m.kind, scene: m.scene,
+    id: m.id, title: m.title, about: m.about, kind: m.kind, section: m.section, scene: m.scene,
     author: m.author_id && m.author_name ? { id: m.author_id, name: m.author_name, role: m.author_role || '', color: m.author_color || '#6F8FB8' } : null,
-    dur: formatDuration(m.duration), playable: playable(m), open: canOpen(m.kind, u, admin),
+    dur: formatDuration(m.duration), audio: hasAudio(m), text: !!m.body.trim(), playable: playable(m), open: canOpen(m.kind, u, admin),
     people: people[m.id] || 0, today: today[m.id] || 0
   };
 }

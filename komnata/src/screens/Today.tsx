@@ -76,7 +76,7 @@ export function Today({ ctx }: { ctx: Ctx }) {
                   <span className="row small" style={{ color: '#3F7A5A', fontWeight: 700, flex: 'none' }}><Icon name="check" size={18} />Сделано</span>
                 ) : (
                   <button type="button" className="btn main small" style={{ flex: 'none' }} onClick={() => ctx.open({ kind: 'player', med: m.id })} disabled={!m.playable}>
-                    <Icon name="play" size={16} />Слушать
+                    <Icon name="play" size={16} />{m.audio ? 'Слушать' : 'Открыть'}
                   </button>
                 )}
               </div>

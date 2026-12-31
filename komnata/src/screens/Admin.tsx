@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
-import { api, type State } from '../api';
+import { api, SECTIONS, type Section, type State } from '../api';
 import { Scene } from '../Scene';
 import { SCENE_NAMES } from '../scenes';
 import { Avatar, Icon } from '../ui';
@@ -13,7 +13,7 @@ interface Stats {
   top: { title: string; n: number; author: boolean }[]; levels: { name: string; n: number; pct: number }[];
   badges: { questions: number; reports: number };
 }
-interface AdminMed { id: string; title: string; about: string; kind: string; scene: string; authorId: number; authorName: string; hidden: boolean; audio: boolean; playable: boolean; tooBig: boolean; dur: string; today: number }
+interface AdminMed { id: string; title: string; about: string; kind: string; section: Section; body: string; scene: string; authorId: number; authorName: string; hidden: boolean; audio: boolean; hasAudio: boolean; playable: boolean; tooBig: boolean; dur: string; today: number }
 interface AuthorRow { id: number; name: string; role: string; color: string }
 interface Upload { id: number; name: string; dur: string; tooBig: boolean; at: number }
 interface MedsData { meds: AdminMed[]; authors: AuthorRow[]; uploads: Upload[]; scenes: string[] }
@@ -31,7 +31,7 @@ export function Admin({ ctx }: { ctx: Ctx }) {
         <span style={{ fontSize: 12, fontWeight: 600, padding: '6px 10px', borderRadius: 999, background: '#F6E1D2', color: 'var(--accent-ink)' }}>только для тебя</span>
       </div>
       <div className="seg" role="tablist" aria-label="Разделы админки">
-        {([['stats', 'Цифры'], ['meds', 'Медитации'], ['rewards', 'Награды'], ['feed', 'Отклики']] as [Part, string][]).map(([id, label]) => {
+        {([['stats', 'Цифры'], ['meds', 'Практики'], ['rewards', 'Награды'], ['feed', 'Отклики']] as [Part, string][]).map(([id, label]) => {
           const b = id === 'rewards' ? badges.questions : id === 'feed' ? badges.reports : 0;
           return (
             <button key={id} type="button" role="tab" aria-selected={part === id} className={part === id ? 'on' : ''} onClick={() => setPart(id)} style={{ position: 'relative' }}>
@@ -102,7 +102,7 @@ function StatsPart({ ctx, onBadges }: { ctx: Ctx; onBadges: (b: { questions: num
 
 function MedsPart({ ctx }: { ctx: Ctx }) {
   const [data, setData] = useState<MedsData | null>(null);
-  const [seg, setSeg] = useState<'n' | 'a'>('n');
+  const [seg, setSeg] = useState<Section>('author');
   const [edit, setEdit] = useState<Partial<AdminMed> | null>(null);
   const load = () => api<MedsData>('/api/admin/meds').then(setData).catch((e) => ctx.flash(e.message));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -111,7 +111,7 @@ function MedsPart({ ctx }: { ctx: Ctx }) {
   if (!data) return <div className="center"><div className="spinner" /></div>;
   if (edit) return <MedForm ctx={ctx} data={data} med={edit} onDone={(changed) => { setEdit(null); if (changed) { load(); refreshApp(); } }} />;
 
-  const list = data.meds.filter((m) => m.kind === 'room' && (seg === 'n' ? !m.authorId : !!m.authorId));
+  const list = data.meds.filter((m) => m.kind === 'room' && m.section === seg);
   const toggle = async (m: AdminMed) => {
     const ok = await ctx.run(api(`/api/admin/meds/${m.id}/${m.hidden ? 'show' : 'hide'}`, { body: {} }));
     if (ok) { ctx.flash(m.hidden ? 'Снова видно в приложении' : 'Скрыто из приложения'); load(); refreshApp(); }
@@ -124,13 +124,16 @@ function MedsPart({ ctx }: { ctx: Ctx }) {
           <span className="small">Открой медитацию и выбери файл в поле «Аудио». Или добавь новую медитацию.</span>
         </div>
       )}
-      <div className="seg">
-        <button type="button" className={seg === 'n' ? 'on' : ''} onClick={() => setSeg('n')}>Анастасия · {data.meds.filter((m) => m.kind === 'room' && !m.authorId).length}</button>
-        <button type="button" className={seg === 'a' ? 'on' : ''} onClick={() => setSeg('a')}>Авторы · {data.meds.filter((m) => m.kind === 'room' && m.authorId).length}</button>
+      <div className="chips">
+        {SECTIONS.map((x) => (
+          <button key={x.id} type="button" className={'chip' + (seg === x.id ? ' on' : '')} onClick={() => setSeg(x.id)}>
+            {x.title.replace('Практики ', '').replace('из подкастов', 'Из подкастов').replace('других авторов', 'Других авторов')} · {data.meds.filter((m) => m.kind === 'room' && m.section === x.id).length}
+          </button>
+        ))}
       </div>
       <button type="button" className="btn line" style={{ border: '1.5px dashed var(--accent)', color: 'var(--accent)', background: 'transparent' }}
-        onClick={() => setEdit({ title: '', scene: 'nidra', authorId: seg === 'n' ? 0 : data.authors[0]?.id || 0, about: '' })}>
-        <Icon name="plus" size={18} />Добавить медитацию
+        onClick={() => setEdit({ title: '', scene: 'nidra', section: seg, authorId: 0, about: '', body: '' })}>
+        <Icon name="plus" size={18} />Добавить практику
       </button>
       {list.map((m) => (
         <div key={m.id} className="list-item" style={{ opacity: m.hidden ? 0.55 : 1 }}>
@@ -139,14 +142,14 @@ function MedsPart({ ctx }: { ctx: Ctx }) {
             <span className="grow">
               <b style={{ fontSize: 14, lineHeight: 1.3 }}>{m.title}</b>
               <span className="small" style={{ color: m.playable ? undefined : '#9A3B1A' }}>
-                {[m.authorName, m.playable ? `аудио · ${m.dur}` : m.tooBig ? 'файл больше 20 МБ' : 'нет аудио', `сегодня ${m.today}`].filter(Boolean).join(' · ')}
+                {[m.authorName, m.hasAudio ? `аудио · ${m.dur}` : m.body ? 'текст' : m.tooBig ? 'файл больше 20 МБ' : 'нет ни аудио, ни текста', `сегодня ${m.today}`].filter(Boolean).join(' · ')}
               </span>
             </span>
           </button>
           <button type="button" role="switch" aria-checked={!m.hidden} aria-label="Показывать в приложении" className={'switch' + (m.hidden ? '' : ' on')} onClick={() => toggle(m)}><span /></button>
         </div>
       ))}
-      <p className="small" style={{ padding: '0 4px' }}>Как добавить аудио: пришли файл боту в личку (mp3 до 20 МБ). Он появится здесь, в поле «Аудио» у медитации.</p>
+      <p className="small" style={{ padding: '0 4px' }}>Как добавить аудио: пришли файл боту в личку (mp3 до 20 МБ). Он появится здесь, в поле «Аудио» у практики. Текстовую практику просто впиши в поле «Текст практики».</p>
     </>
   );
 }
@@ -156,6 +159,8 @@ function MedForm({ ctx, data, med, onDone }: { ctx: Ctx; data: MedsData; med: Pa
   const [about, setAbout] = useState(med.about || '');
   const [authorId, setAuthorId] = useState(med.authorId || 0);
   const [scene, setScene] = useState(med.scene || 'nidra');
+  const [section, setSection] = useState<Section>(med.section || 'author');
+  const [body, setBody] = useState(med.body || '');
   const [uploadId, setUploadId] = useState(0);
   const [newAuthor, setNewAuthor] = useState<{ name: string; role: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -174,7 +179,7 @@ function MedForm({ ctx, data, med, onDone }: { ctx: Ctx; data: MedsData; med: Pa
   };
   const save = async () => {
     setBusy(true);
-    const ok = await ctx.run(api('/api/admin/meds', { body: { id: med.id, title, about, authorId, scene, uploadId: uploadId || undefined } }));
+    const ok = await ctx.run(api('/api/admin/meds', { body: { id: med.id, title, about, authorId, scene, section, body, uploadId: uploadId || undefined } }));
     setBusy(false);
     if (ok) { ctx.flash(med.id ? 'Сохранено' : `Готово: «${title}» уже в приложении`); onDone(true); }
   };
@@ -182,10 +187,16 @@ function MedForm({ ctx, data, med, onDone }: { ctx: Ctx; data: MedsData; med: Pa
   return (
     <>
       <button type="button" className="back" onClick={() => onDone(false)}><Icon name="back" size={18} /><span>Назад</span></button>
-      <h2 style={{ fontSize: 22 }}>{med.id ? 'Медитация' : 'Новая медитация'}</h2>
+      <h2 style={{ fontSize: 22 }}>{med.id ? 'Практика' : 'Новая практика'}</h2>
       {isRoom && (
         <div className="col">
-          <span className="small" style={{ fontWeight: 700 }}>Чья медитация</span>
+          <span className="small" style={{ fontWeight: 700 }}>Раздел</span>
+          <div className="chips">{SECTIONS.map((x) => <button key={x.id} type="button" className={'chip' + (section === x.id ? ' on' : '')} onClick={() => setSection(x.id)}>{x.title}</button>)}</div>
+        </div>
+      )}
+      {isRoom && (
+        <div className="col">
+          <span className="small" style={{ fontWeight: 700 }}>Чья практика</span>
           <div className="chips">
             <button type="button" className={'chip' + (!authorId ? ' on' : '')} onClick={() => setAuthorId(0)}>Анастасия</button>
             {data.authors.map((a) => <button key={a.id} type="button" className={'chip' + (authorId === a.id ? ' on' : '')} onClick={() => setAuthorId(a.id)}>{a.name}</button>)}
@@ -206,8 +217,13 @@ function MedForm({ ctx, data, med, onDone }: { ctx: Ctx; data: MedsData; med: Pa
       <label className="col"><span className="small" style={{ fontWeight: 700 }}>Пара слов о практике (можно пусто)</span>
         <textarea className="field" value={about} onChange={(e) => setAbout(e.target.value)} />
       </label>
+      {isRoom && (
+        <label className="col"><span className="small" style={{ fontWeight: 700 }}>Текст практики (для текстовой практики; можно вместе с аудио)</span>
+          <textarea className="field" style={{ minHeight: 160 }} value={body} placeholder="Вставь сюда текст практики целиком" onChange={(e) => setBody(e.target.value)} />
+        </label>
+      )}
       <div className="col">
-        <span className="small" style={{ fontWeight: 700 }}>Аудио {med.playable ? `· сейчас ${med.dur}` : med.audio ? '· сейчас файл больше 20 МБ' : '· пока нет'}</span>
+        <span className="small" style={{ fontWeight: 700 }}>Аудио {med.hasAudio ? `· сейчас ${med.dur}` : med.audio ? '· сейчас файл больше 20 МБ' : '· пока нет'}</span>
         {data.uploads.length === 0 && <span className="small">Пришли файл боту в личку, и он появится здесь.</span>}
         {data.uploads.map((u) => (
           <button key={u.id} type="button" className="list-item" aria-pressed={uploadId === u.id} disabled={u.tooBig} onClick={() => setUploadId(uploadId === u.id ? 0 : u.id)}
