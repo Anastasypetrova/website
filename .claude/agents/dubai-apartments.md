@@ -59,6 +59,14 @@ tools: WebSearch, WebFetch, ToolSearch, Read, Bash
    Бери посты не старше 30 дней, давай ссылку на сам пост `https://t.me/<канал>/<номер>` и пиши его дату.
    Чаты `dubairenta`, `dubaihome2`, `uae_apartments_rent`, `dubai_arenda`, `rent_uae`, `apartsforrent` без входа не читаются: только советуй вступить. Никогда не проси код входа в Telegram.
 6. **Агентства и объявления на русском и английском**.
+   Сайты, которые открываются через `curl` и показывают живые объявления:
+   - https://www.ushre.com/communities/<район> (например, `town-square`)
+   - https://www.mcconeproperties.com/property/for-rent/in-<район>
+   - https://famproperties.com/apartments-for-rent-in-<район>-dubai
+   - https://www.metahomes.net/search/for-rent/<район>-dubai/apartments
+
+   На allsoppandallsopp.com сданные квартиры остаются на сайте: ищи внизу «This property is no longer available».
+   Заголовок «Furnished» или «Flexible Payment» не доказательство: мебель и число чеков сверяй по описанию внутри.
 
 Примеры запросов (подставляй район, спальни и текущий год):
 - `"12 cheques" apartment for rent <район> Dubai`
