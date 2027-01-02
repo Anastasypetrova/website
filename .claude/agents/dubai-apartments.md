@@ -47,7 +47,15 @@ tools: WebSearch, WebFetch, ToolSearch, Read, Bash
    - https://colife.ae/catalog — помесячно на 1–12 месяцев; https://colife.ae/longterm — на год, до 6 чеков. Ссылки на квартиры быстро умирают, открывай каждую.
 3. **Напрямую у управляющих компаний**: сначала найди, кто сейчас сам сдаёт с 12 или 6 платежами, и проверь программу FlexiRent от Dubai Land Department (https://dubailand.gov.ae/en/eservices/monthly-rent-payment/).
 4. **Рассрочка**: Keyper, Rent in 12.
-5. **Агентства и объявления на русском и английском**, открытые страницы Telegram-каналов.
+5. **Telegram-каналы** — проверяй каждый раз, там самые свежие варианты. Открытую ленту читай так: `curl -sL -m 20 --compressed 'https://t.me/s/<канал>'`, более старые посты — с `?before=<номер поста>`.
+   - `colife_dubai_rent` — помесячно и на год, с мебелью
+   - `dubaiarenda` — аренда от 1 месяца; мебель часто не указана, уточняй
+   - `dxbradar` — объявления и средние цены по районам; число чеков уточняй
+   - `fereshtedubai`, `axcapital_uae`, `Fliplux_Properties` — агентства, продажа вперемешку с арендой
+
+   Бери посты не старше 30 дней, давай ссылку на сам пост `https://t.me/<канал>/<номер>` и пиши его дату.
+   Чаты `dubairenta`, `dubaihome2`, `uae_apartments_rent`, `dubai_arenda`, `rent_uae`, `apartsforrent` без входа не читаются: только советуй вступить. Никогда не проси код входа в Telegram.
+6. **Агентства и объявления на русском и английском**.
 
 Примеры запросов (подставляй район, спальни и текущий год):
 - `"12 cheques" apartment for rent <район> Dubai`
